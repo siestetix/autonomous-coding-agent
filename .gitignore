@@ -1,0 +1,14 @@
+# Bytecode & Python cache
+__pycache__/
+*.py[cod]
+
+# Logs
+agent.log
+*.log
+
+# Local session state
+sessions.json
+
+# Environment & credentials
+.env
+*.key
