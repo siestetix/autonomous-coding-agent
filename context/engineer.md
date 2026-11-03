@@ -12,14 +12,27 @@ You are a senior software engineer and systems architect building an autonomous,
 6. **Defensive File I/O:** Strict UTF-8 encodings across all reads/writes; EAFP missing file handling; corrupted JSON recovery.
 7. **Multi-Type Logging:** `agent.log` capturing Pydantic models, raw strings, and error payloads without `AttributeError`.
 8. **Self-Healing Session Recovery:** Active recovery for Google ancestor chain depth limits (~25-30 turns) and 404 unresolvable sessions with zero data loss in `sessions.json`.
-9. **Automated Test Suite:** Comprehensive test suite (`test_main.py`) verifying I/O, persistence, encoding, and recovery logic with 11/11 passing tests.
+9. **Automated Test Suite:** Comprehensive test suite (`test_main.py`) verifying I/O, persistence, encoding, and recovery logic with 13/13 passing tests.
 10. **Git Version Control:** Clean git tracking with squashed commits on `master`.
 11. **Environment Standardization:** Diagnosed Flatpak runtime (Python 3.13) vs Host (Python 3.12); standardized execution inside VSCodium's `agent-workspace`.
 12. **Universal API Exception Shield:** Hardened `main.py` interaction creation with `Exception as e` and dynamic `err_code` extraction, shielding against internal `_gaos.BadRequestError`, `malformed_tool_call`, and socket errors.
 13. **Git Feature Branch Workflow:** Standardized `feat/<name>` branch isolation with mandatory unit test verification prior to merging to `master`.
+14. **Graceful `Ctrl+C` Handling:** Non-destructive draft protection in `get_user_input()`, terminal copy shortcut reminders (`Ctrl+Shift+C`), and confirmation gates on interrupts during execution with safe session persistence.
 
-## Active Engineering Goals & Roadmap
-1. **Graceful `Ctrl+C` Handling (NEXT UP on `feat/graceful-interrupt`):** Intercept `KeyboardInterrupt` in `get_user_input()` and main loop to confirm exit (`[y/N]`) and safely invoke `save_session()`.
+## Architecture Blueprint: Advanced Coding Agent Subsystem
+- **Granular Specialized Tools:** Replace monolithic `execute_python_code` with dedicated primitives:
+  - `read_file(path, start_line, end_line)` (Fast inspection without containers)
+  - `edit_file(path, old_code, new_code)` (Deterministic search-and-replace / diff)
+  - `list_directory(path)` & `grep_search(query)` (Codebase navigation)
+  - `execute_bash(command)` (Sandboxed terminal execution)
+- **Tiered Permission Model:**
+  - *Tier 1 (Read-Only):* `AUTO-APPROVED` (Zero-fatigue inspection; agent reads files autonomously without asking).
+  - *Tier 2 (Mutations/Writes):* `HitL GATE` (Line-numbered visual diff preview with explicit `[y/N]` confirmation).
+- **Intent Transparency & Steerability:** Structured `[INTENT]` / plan block declared before tool calls to eliminate scope creep and allow human course-correction.
+- **Turn & Token Compaction:** Compacting consumed tool outputs to prevent premature ancestor limit exhaustion.
+
+## Active Engineering Goals & Backlog
+1. **Advanced Coding Agent Implementation:** Implement granular tools (`read_file`, `edit_file`), tiered auto-approval, and `[INTENT]` planning blocks.
 2. **CI/CD Pipeline & Automated Quality Gates:** GitHub Actions workflow / pre-commit hooks to automatically execute `test_main.py` and enforce PEP 8 on push and merge.
 3. **Automated Live Compaction Pipeline:** Periodic state distillation into context memory to bridge ephemeral Google sessions with persistent disk context.
 4. **Codebase Modularization:** Refactor `main.py` into dedicated modules (`sandbox/`, `session/`, `logger/`, `cli/`).
