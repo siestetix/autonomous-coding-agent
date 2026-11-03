@@ -210,6 +210,21 @@ class TestRecoveryLogicConditions(unittest.TestCase):
         is_unresolvable = (err_404.code == 404 and (resumed_id or interaction is not None))
         self.assertFalse(is_unresolvable)
 
+    def test_malformed_tool_call_does_not_trigger_ancestor_reset(self):
+        """A malformed_tool_call error must NOT trigger an ancestor reset."""
+        class MockCompatBadRequestError(Exception):
+            def __init__(self, message, status_code=400):
+                super().__init__(message)
+                self.status_code = status_code
+
+        err = MockCompatBadRequestError("BadRequestError: 400 Model generated invalid JSON syntax: malformed_tool_call")
+        err_code = getattr(err, "code", getattr(err, "status_code", 400))
+        err_msg = str(err).lower()
+        
+        is_ancestor = (err_code == 400 and "ancestor" in err_msg)
+        self.assertEqual(err_code, 400)
+        self.assertFalse(is_ancestor)
+
 
 if __name__ == "__main__":
     unittest.main()

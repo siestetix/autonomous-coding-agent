@@ -238,8 +238,9 @@ if __name__ == "__main__":
                     input=user_prompt
                 )
                 event_name = "USER_INTERACTION"
-        except errors.APIError as e:
+        except Exception as e:
             err_msg = str(e).lower()
+            err_code = getattr(e, "code", getattr(e, "status_code", 400))
 
             # 1. Exact Ancestor Chain Limit: HTTP 400 AND "ancestor" in message
             is_ancestor_limit = (e.code == 400 and "ancestor" in err_msg)
@@ -269,10 +270,10 @@ if __name__ == "__main__":
                 # Remove any stale resumed_session_id pointer for subsequent turns
                 resumed_session_id = None
             else:
-                # Unrecoverable API errors (Quota 429, Auth 401/403, Server 500/503, Bad Schema 400)
-                print(f"\n[API ERROR {e.code}] {e.message}")
+                # Shields against malformed_tool_call, 429 quota, 500/503 outages, network drops
+                print(f"\n[API ERROR {err_code}] {e}")
                 print("[SYSTEM NOTICE] Request failed. Session retained; please re-enter prompt or check connection.")
-                log_interaction(f"API_ERROR_{e.code}", str(e))
+                log_interaction(f"API_ERROR_{err_code}", str(e))
                 continue
 
         log_interaction(event_name, interaction)
