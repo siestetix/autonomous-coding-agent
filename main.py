@@ -175,7 +175,8 @@ def generate_summary(client: genai.Client, interaction_id: str) -> str:
         return "Session ended without summary."
 
 def get_user_input() -> str:
-    """Collects multiline user input until EOF (Ctrl+D) or 'END' on a new line."""
+    """Collects multiline user input until EOF (Ctrl+D) or 'END' on a new line.
+    Protects drafts from accidental Ctrl+C copy shortcuts."""
     print("\n[USER] (Paste/type freely; press Ctrl+D or type 'END' on a new line to submit):")
     lines = []
     while True:
@@ -186,6 +187,19 @@ def get_user_input() -> str:
             lines.append(line)
         except EOFError:
             break
+        except KeyboardInterrupt:
+            print("\n[Ctrl+C DETECTED] (Note: Use Ctrl+Shift+C to copy in terminal)")
+            try:
+                action = "Discard draft and exit?" if lines else "Terminate agent and save session?"
+                confirm = input(f"{action} [y/N]: ").strip().lower()
+                if confirm in ["y", "yes"]:
+                    return "exit"
+                # Accidental press: preserve everything
+                print("Draft preserved. Continue typing (Ctrl+D or 'END' to submit):")
+                continue
+            except (KeyboardInterrupt, EOFError):
+                # A second immediate Ctrl+C signals intent to force exit
+                return "exit"
     return "\n".join(lines).strip()
 
 if __name__ == "__main__":
@@ -238,15 +252,64 @@ if __name__ == "__main__":
                     input=user_prompt
                 )
                 event_name = "USER_INTERACTION"
+
+            log_interaction(event_name, interaction)
+
+            # Inner loop for agent tool execution and self-healing
+            while True:
+                tool_called = False
+                for step in interaction.steps:
+                    if step.type == "function_call":
+                        tool_called = True
+                        print(f"\n[MODEL REQUESTED TOOL] Name: {step.name}")
+
+                        if step.name == "execute_python_code":
+                            generated_code = step.arguments.get("code", "")
+
+                            print("\n" + "=" * 50)
+                            print("[PROPOSED CODE FOR SANDBOX EXECUTION]:")
+                            print("-" * 50)
+                            for i, line in enumerate(generated_code.splitlines(), 1):
+                                print(f"{i:3d} | {line}")
+                            print("=" * 50)
+
+                            approval = input("Approve execution in sandbox? [y/N]: ").strip().lower()
+
+                            if approval in ["y", "yes"]:
+                                result = execute_python_code(generated_code)
+                            else:
+                                print("[EXECUTION REJECTED BY USER]")
+                                result = "Execution rejected by user. SYSTEM DIRECTIVE: The user declined running this code. Acknowledge this, ask the user how they would like to proceed, or suggest an alternative approach."
+
+                            print(f"[LOCAL EXECUTION RESULT]:\n{result}")
+
+                            interaction = client.interactions.create(
+                                model="gemini-3.8-flash",
+                                previous_interaction_id=interaction.id,
+                                input=[{
+                                    "type": "function_result",
+                                    "name": step.name,
+                                    "call_id": step.id,
+                                    "result": result
+                                }]
+                            )
+                            log_interaction("TOOL_RESULT_INTERACTION", interaction)
+                        break
+                
+                if not tool_called:
+                    break
+
+            print(f"\n[AGENT]:\n{interaction.output_text}")
+            
         except Exception as e:
             err_msg = str(e).lower()
             err_code = getattr(e, "code", getattr(e, "status_code", 400))
 
             # 1. Exact Ancestor Chain Limit: HTTP 400 AND "ancestor" in message
-            is_ancestor_limit = (e.code == 400 and "ancestor" in err_msg)
+            is_ancestor_limit = (err_code == 400 and "ancestor" in err_msg)
 
             # 2. Expired, deleted, or invalid session ID: HTTP 404 when attempting to chain
-            is_unresolvable_session = (e.code == 404 and (resumed_session_id or interaction is not None))
+            is_unresolvable_session = (err_code == 404 and (resumed_session_id or interaction is not None))
 
             if is_ancestor_limit or is_unresolvable_session:
                 if is_ancestor_limit:
@@ -276,50 +339,20 @@ if __name__ == "__main__":
                 log_interaction(f"API_ERROR_{err_code}", str(e))
                 continue
 
-        log_interaction(event_name, interaction)
-
-        # Inner loop for agent tool execution and self-healing
-        while True:
-            tool_called = False
-            for step in interaction.steps:
-                if step.type == "function_call":
-                    tool_called = True
-                    print(f"\n[MODEL REQUESTED TOOL] Name: {step.name}")
-
-                    if step.name == "execute_python_code":
-                        generated_code = step.arguments.get("code", "")
-
-                        print("\n" + "=" * 50)
-                        print("[PROPOSED CODE FOR SANDBOX EXECUTION]:")
-                        print("-" * 50)
-                        for i, line in enumerate(generated_code.splitlines(), 1):
-                            print(f"{i:3d} | {line}")
-                        print("=" * 50)
-
-                        approval = input("Approve execution in sandbox? [y/N]: ").strip().lower()
-
-                        if approval in ["y", "yes"]:
-                            result = execute_python_code(generated_code)
-                        else:
-                            print("[EXECUTION REJECTED BY USER]")
-                            result = "Execution rejected by user. SYSTEM DIRECTIVE: The user declined running this code. Acknowledge this, ask the user how they would like to proceed, or suggest an alternative approach."
-
-                        print(f"[LOCAL EXECUTION RESULT]:\n{result}")
-
-                        interaction = client.interactions.create(
-                            model="gemini-3.8-flash",
-                            previous_interaction_id=interaction.id,
-                            input=[{
-                                "type": "function_result",
-                                "name": step.name,
-                                "call_id": step.id,
-                                "result": result
-                            }]
-                        )
-                        log_interaction("TOOL_RESULT_INTERACTION", interaction)
+        except KeyboardInterrupt:
+            print("\n\n[Ctrl+C DETECTED DURING EXECUTION] (Use Ctrl+Shift+C to copy)")
+            try:
+                confirm = input("Interrupt operation and exit? [y/N]: ").strip().lower()
+                if confirm in ["y", "yes"]:
+                    if interaction is not None:
+                        summary = generate_summary(client, interaction.id)
+                        save_session(interaction.id, summary, session_record_id, role=active_role)
+                        print(f"Session saved: {summary}")
+                    print("Terminating agent.")
                     break
-            
-            if not tool_called:
+                else:
+                    print("[OPERATION CANCELLED] Session preserved. Enter your next prompt:")
+                    continue
+            except (KeyboardInterrupt, EOFError):
+                print("\nExiting agent.")
                 break
-
-        print(f"\n[AGENT]:\n{interaction.output_text}")
