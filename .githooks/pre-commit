@@ -1,0 +1,44 @@
+#!/bin/bash
+# Pre-commit hook: Verifies automated test suite before allowing any commit.
+
+echo "=================================================="
+echo " [CI/CD PRE-COMMIT GATE] Running test suite..."
+echo "=================================================="
+
+# 1. Resolve repository root
+REPO_ROOT=$(git rev-parse --show-toplevel)
+cd "$REPO_ROOT" || exit 1
+
+# 2. Dynamically find the best Python interpreter
+if [ -n "$VIRTUAL_ENV" ] && [ -x "$VIRTUAL_ENV/bin/python" ]; then
+    PYTHON_BIN="$VIRTUAL_ENV/bin/python"
+elif [ -x "$REPO_ROOT/.venv/bin/python" ]; then
+    PYTHON_BIN="$REPO_ROOT/.venv/bin/python"
+elif [ -x "$REPO_ROOT/agent-workspace/bin/python" ]; then
+    PYTHON_BIN="$REPO_ROOT/agent-workspace/bin/python"
+elif command -v python3 >/dev/null 2>&1; then
+    PYTHON_BIN=$(command -v python3)
+else
+    echo "❌ [ERROR] No Python interpreter found!"
+    exit 1
+fi
+
+echo "Using Python: $PYTHON_BIN"
+
+# 3. Run the test suite
+$PYTHON_BIN test_main.py -v
+TEST_STATUS=$?
+
+# 4. Check results (-ne: Not Equal to 0)
+if [ $TEST_STATUS -ne 0 ]; then
+    echo ""
+    echo "❌ [PRE-COMMIT REJECTED] Tests failed! Aborting commit."
+    echo "Fix the test failures above before committing to Git."
+    echo "=================================================="
+    exit 1
+fi
+
+echo ""
+echo "✅ [PRE-COMMIT PASSED] All tests green. Proceeding with commit."
+echo "=================================================="
+exit 0
