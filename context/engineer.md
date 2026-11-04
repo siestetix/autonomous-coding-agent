@@ -18,6 +18,7 @@ You are a senior software engineer and systems architect building an autonomous,
 12. **Universal API Exception Shield:** Hardened `main.py` interaction creation with `Exception as e` and dynamic `err_code` extraction, shielding against internal `_gaos.BadRequestError`, `malformed_tool_call`, and socket errors.
 13. **Git Feature Branch Workflow:** Standardized `feat/<name>` branch isolation with mandatory unit test verification prior to merging to `master`.
 14. **Graceful `Ctrl+C` Handling:** Non-destructive draft protection in `get_user_input()`, terminal copy shortcut reminders (`Ctrl+Shift+C`), and confirmation gates on interrupts during execution with safe session persistence.
+15. **CI/CD Pre-Commit Quality Gate:** Automated pre-commit hook in tracked `.githooks/` executing full test suite before every commit; dynamic interpreter discovery and repo root resolution.
 
 ## Architecture Blueprint: Advanced Coding Agent Subsystem
 - **Granular Specialized Tools:** Replace monolithic `execute_python_code` with dedicated primitives:
@@ -31,10 +32,9 @@ You are a senior software engineer and systems architect building an autonomous,
 - **Intent Transparency & Steerability:** Structured `[INTENT]` / plan block declared before tool calls to eliminate scope creep and allow human course-correction.
 - **Turn & Token Compaction:** Compacting consumed tool outputs to prevent premature ancestor limit exhaustion.
 
-## Active Engineering Goals & Backlog
-1. **Advanced Coding Agent Implementation:** Implement granular tools (`read_file`, `edit_file`), tiered auto-approval, and `[INTENT]` planning blocks.
-2. **CI/CD Pipeline & Automated Quality Gates:** GitHub Actions workflow / pre-commit hooks to automatically execute `test_main.py` and enforce PEP 8 on push and merge.
-3. **Automated Live Compaction Pipeline:** Periodic state distillation into context memory to bridge ephemeral Google sessions with persistent disk context.
-4. **Codebase Modularization:** Refactor `main.py` into dedicated modules (`sandbox/`, `session/`, `logger/`, `cli/`).
-5. **Model Orchestrator:** Intelligent router directing prompts to specialized agents (engineer, tutor, reviewer).
-6. **GitHub-Style Code Review:** Automated PR-style reviews, inline annotations, and quality linting.
+## Active Engineering Goals & Backlog (Next Up)
+1. **Advanced Coding Agent Implementation (NEXT SPRINT):** Implement granular tools (`read_file`, `edit_file`), tiered auto-approval, and `[INTENT]` planning blocks.
+2. **Automated Live Compaction Pipeline:** Periodic state distillation into context memory to bridge ephemeral Google sessions with persistent disk context.
+3. **Codebase Modularization:** Refactor `main.py` into dedicated modules (`sandbox/`, `session/`, `logger/`, `cli/`).
+4. **Model Orchestrator:** Intelligent router directing prompts to specialized agents (engineer, tutor, reviewer).
+5. **GitHub-Style Code Review:** Automated PR-style reviews, inline annotations, and quality linting.
