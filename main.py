@@ -1,65 +1,15 @@
 import os
-import subprocess
-import shutil
 import json
 from datetime import datetime
 from google import genai
 from google.genai import errors
+from tools import TOOL_REGISTRY, get_tool_schemas
 
 # --- Configuration & Paths ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-WORKSPACE_DIR = BASE_DIR
 SESSIONS_FILE = os.path.join(BASE_DIR, "sessions.json")
 LOG_FILE = os.path.join(BASE_DIR, "agent.log")
 CONTEXT_DIR = os.path.join(BASE_DIR, "context")
-
-def execute_python_code(code: str) -> str:
-    """Executes Python code inside an ephemeral gVisor container."""
-    docker_command = [
-        "flatpak-spawn", "--host", "podman", "run", "--rm", "-i",
-        "--runtime-flag=ignore-cgroups",
-        "--runtime", "/usr/local/bin/runsc",
-        "--network", "none",
-        "--userns=keep-id",
-        "--read-only",
-        "--tmpfs", "/tmp:rw,size=64m",
-        "-v", f"{WORKSPACE_DIR}:/workspace:rw",
-        "--workdir", "/workspace",
-        "python:3.11-slim",
-        "python3", "-c", code
-    ]
-
-    print("\n[LOCAL EXECUTION] Running generated code in gVisor sandbox...")
-    try:
-        result = subprocess.run(
-            docker_command,
-            capture_output=True,
-            text=True,
-            timeout=10
-        )
-
-        if result.returncode == 0:
-            return result.stdout or "Execution successful (no output)."
-        return f"Execution failed:\n{result.stderr}\n\nSYSTEM DIRECTIVE: Analyze the traceback above, correct the code, and call the tool again."
-    except subprocess.TimeoutExpired:
-        return "Error: Execution timed out."
-    except Exception as e:
-        return f"Error: {str(e)}"
-
-execute_code_schema = {
-    "name": "execute_python_code",
-    "description": "Executes Python code locally. Use this to run scripts, perform mathematical calculations, or interact with the fylesystem.",
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "code": {
-                "type": "string",
-                "description": "The raw Python code to execute."
-            }
-        },
-        "required": ["code"]
-    }
-}
 
 def log_interaction(event_name: str, interaction):
     """Appends full interaction payload to agent.log."""
@@ -233,6 +183,7 @@ if __name__ == "__main__":
                     interaction = client.interactions.create(
                         model="gemini-3.8-flash",
                         previous_interaction_id=resumed_session_id,
+                        tools=get_tool_schemas(),
                         input=user_prompt
                     )
                     event_name = "RESUMED_SESSION_START"
@@ -241,7 +192,7 @@ if __name__ == "__main__":
                         model="gemini-3.8-flash",
                         system_instruction=load_context(active_role),
                         generation_config={"temperature": 0.0},
-                        tools=[{"type": "function", **execute_code_schema}],
+                        tools=get_tool_schemas(),
                         input=user_prompt
                     )
                     event_name = "NEW_SESSION_START"
@@ -262,38 +213,66 @@ if __name__ == "__main__":
                     if step.type == "function_call":
                         tool_called = True
                         print(f"\n[MODEL REQUESTED TOOL] Name: {step.name}")
+                        tool=TOOL_REGISTRY.get(step.name)
+                        tool_args = step.arguments or {}
 
-                        if step.name == "execute_python_code":
-                            generated_code = step.arguments.get("code", "")
-
-                            print("\n" + "=" * 50)
-                            print("[PROPOSED CODE FOR SANDBOX EXECUTION]:")
-                            print("-" * 50)
-                            for i, line in enumerate(generated_code.splitlines(), 1):
-                                print(f"{i:3d} | {line}")
-                            print("=" * 50)
-
-                            approval = input("Approve execution in sandbox? [y/N]: ").strip().lower()
-
-                            if approval in ["y", "yes"]:
-                                result = execute_python_code(generated_code)
+                        if not tool:
+                            result = f"Error: Unrecognized tool '{step.name}'."
+                        elif tool.requires_approval:
+                            # 1. Custom preview depending on the tool
+                            if step.name == "execute_python_code":
+                                generated_code = tool_args.get("code", "")
+                                print("\n" + "=" * 50)
+                                print("[PROPOSED CODE FOR SANDBOX EXECUTION]:")
+                                print("-" * 50)
+                                for i, line in enumerate(generated_code.splitlines(), 1):
+                                    print(f"{i:3d} | {line}")
+                                print("-" * 50)
                             else:
-                                print("[EXECUTION REJECTED BY USER]")
-                                result = "Execution rejected by user. SYSTEM DIRECTIVE: The user declined running this code. Acknowledge this, ask the user how they would like to proceed, or suggest an alternative approach."
+                                print(f"\n[APPROVAL REQUIRED] Tool: {step.name}")
+                                print(f"Arguments: {tool_args}")
 
-                            print(f"[LOCAL EXECUTION RESULT]:\n{result}")
+                            # 2. Universal approval & feedback prompt
+                            prompt_msg = f"Approve execution of {step.name}? [y = approve, n = reject, or type instructions]: "
+                            user_decision = input(prompt_msg).strip()
 
-                            interaction = client.interactions.create(
-                                model="gemini-3.8-flash",
-                                previous_interaction_id=interaction.id,
-                                input=[{
-                                    "type": "function_result",
-                                    "name": step.name,
-                                    "call_id": step.id,
-                                    "result": result
-                                }]
-                            )
-                            log_interaction("TOOL_RESULT_INTERACTION", interaction)
+                            # 3. Decision handling
+                            if user_decision.lower() in ["y", "yes"]:
+                                result = tool.handler(**tool_args)
+                            elif user_decision.lower() in ["n", "no", ""]:
+                                print(f"[EXECUTION REJECTED BY USER]: {step.name}")
+                                result = (
+                                    f"Execution rejected by user. "
+                                    f"SYSTEM DIRECTIVE: The user declined running {step.name}. "
+                                    "Acknowledge this, ask how to proceed, or suggest an alternative approach."
+                                )
+                            else:
+                                feedback = user_decision
+                                print(f"\n[REJECTED WITH INSTRUCTIONS]: {feedback}")
+                                result = (
+                                    f"Execution rejected by user with instructions: '{feedback}'. "
+                                    f"SYSTEM DIRECTIVE: Do not run the rejected {step.name}. Revise your approach "
+                                    "strictly following the user's instructions above and call the tool again."
+                                )
+                        else:
+                            # Tier 1: Auto-approved tools (read_file, list_directory)
+                            print(f"[AUTO-EXECUTE] Running {step.name}({tool_args})...")
+                            result = tool.handler(**tool_args)
+
+                        # Output tool result and report back to Gemini (common to all branches)
+                        print(f"[TOOL RESULT]:\n{result}")
+
+                        interaction = client.interactions.create(
+                            model="gemini-3.8-flash",
+                            previous_interaction_id=interaction.id,
+                            input=[{
+                                "type": "function_result",
+                                "name": step.name,
+                                "call_id": step.id,
+                                "result": result
+                            }]
+                        )
+                        log_interaction("TOOL_RESULT_INTERACTION", interaction)
                         break
                 
                 if not tool_called:
@@ -327,7 +306,7 @@ if __name__ == "__main__":
                     model="gemini-3.8-flash",
                     system_instruction=load_context(active_role),
                     generation_config={"temperature": 0.0},
-                    tools=[{"type": "function", **execute_code_schema}],
+                    tools=get_tool_schemas(),
                     input=user_prompt
                 )
                 # Remove any stale resumed_session_id pointer for subsequent turns

@@ -19,22 +19,20 @@ You are a senior software engineer and systems architect building an autonomous,
 13. **Git Feature Branch Workflow:** Standardized `feat/<name>` branch isolation with mandatory unit test verification prior to merging to `master`.
 14. **Graceful `Ctrl+C` Handling:** Non-destructive draft protection in `get_user_input()`, terminal copy shortcut reminders (`Ctrl+Shift+C`), and confirmation gates on interrupts during execution with safe session persistence.
 15. **CI/CD Pre-Commit Quality Gate:** Automated pre-commit hook in tracked `.githooks/` executing full test suite before every commit; dynamic interpreter discovery and repo root resolution.
+16. **Advanced Read Tools & Security Perimeter:** Modular `tools.py` with `@dataclass Tool`, `TOOL_REGISTRY`, dynamic schemas, and `_resolve_path()` protecting against directory traversal, symlink escapes, and prefix collisions. Tier 1 auto-approved tools (`read_file`, `list_directory`), Tier 2 HitL steering (reject with instructions), and dedicated 27-test suite (`test_tools.py`).
 
-## Architecture Blueprint: Advanced Coding Agent Subsystem
-- **Granular Specialized Tools:** Replace monolithic `execute_python_code` with dedicated primitives:
-  - `read_file(path, start_line, end_line)` (Fast inspection without containers)
-  - `edit_file(path, old_code, new_code)` (Deterministic search-and-replace / diff)
-  - `list_directory(path)` & `grep_search(query)` (Codebase navigation)
-  - `execute_bash(command)` (Sandboxed terminal execution)
-- **Tiered Permission Model:**
-  - *Tier 1 (Read-Only):* `AUTO-APPROVED` (Zero-fatigue inspection; agent reads files autonomously without asking).
-  - *Tier 2 (Mutations/Writes):* `HitL GATE` (Line-numbered visual diff preview with explicit `[y/N]` confirmation).
-- **Intent Transparency & Steerability:** Structured `[INTENT]` / plan block declared before tool calls to eliminate scope creep and allow human course-correction.
-- **Turn & Token Compaction:** Compacting consumed tool outputs to prevent premature ancestor limit exhaustion.
+## Current Sprint: Advanced Coding Agent (`feat/read-tools`)
+- **Active Branch:** `feat/read-tools`
+- **Architectural Decision (Pythonic vs Ruby OOP):** Evaluated `AgentToolkit` class vs module-level functions. Decided on idiomatic Python module (`tools.py`) using `@dataclass Tool`, standalone pure functions (`read_file`, `list_directory`), and `TOOL_REGISTRY: dict[str, Tool]`.
+- **Status:**
+  - [x] Chunk 1: `tools.py` with `Tool` dataclass, path traversal security (`_resolve_path`), and line numbering.
+  - [x] Chunk 2: Connected `tools.py` into `main.py` with tiered permission dispatcher (Tier 1 auto vs Tier 2 HitL) and reject-with-instructions steering.
+  - [x] Chunk 3: Comprehensive unit & security test suite (`test_tools.py` with 27 tests).
 
-## Active Engineering Goals & Backlog (Next Up)
-1. **Advanced Coding Agent Implementation (NEXT SPRINT):** Implement granular tools (`read_file`, `edit_file`), tiered auto-approval, and `[INTENT]` planning blocks.
-2. **Automated Live Compaction Pipeline:** Periodic state distillation into context memory to bridge ephemeral Google sessions with persistent disk context.
-3. **Codebase Modularization:** Refactor `main.py` into dedicated modules (`sandbox/`, `session/`, `logger/`, `cli/`).
-4. **Model Orchestrator:** Intelligent router directing prompts to specialized agents (engineer, tutor, reviewer).
-5. **GitHub-Style Code Review:** Automated PR-style reviews, inline annotations, and quality linting.
+## Active Engineering Goals & Backlog
+1. **File Modification Tools (`write_file`, `edit_file`):** Add safe write capabilities with unified diff previews and Tier 2 HitL approval gates.
+2. **Intent Transparency & Steerability:** Structured `[INTENT]` planning blocks declared before tool execution.
+3. **Automated Live Compaction Pipeline:** Periodic state distillation into context memory to bridge ephemeral Google sessions with persistent disk context.
+4. **Codebase Modularization:** Refactor `main.py` into dedicated modules (`sandbox/`, `session/`, `logger/`, `cli/`).
+5. **Model Orchestrator:** Intelligent router directing prompts to specialized agents (engineer, tutor, reviewer).
+6. **GitHub-Style Code Review:** Automated PR-style reviews, inline annotations, and quality linting.

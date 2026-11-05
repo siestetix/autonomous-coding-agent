@@ -1,0 +1,290 @@
+"""
+Unit & Security Test Suite for tools.py
+Tests: Path traversal defense, symlink escapes, read_file slicing,
+directory listing filtering, and tool registry metadata.
+"""
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import tools
+
+from unittest.mock import MagicMock
+import subprocess
+
+
+class TestPathResolutionSecurity(unittest.TestCase):
+    """Verifies that _resolve_path strictly enforces the workspace perimeter."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.workspace_path = Path(self.temp_dir.name).resolve()
+        self.patch_workspace = patch("tools.WORKSPACE_DIR", self.workspace_path)
+        self.patch_workspace.start()
+
+    def tearDown(self):
+        self.patch_workspace.stop()
+        self.temp_dir.cleanup()
+
+    def test_valid_relative_path(self):
+        """Relative paths within workspace resolve properly."""
+        target = self.workspace_path / "valid.txt"
+        target.write_text("hello", encoding="utf-8")
+        resolved = tools._resolve_path("valid.txt")
+        self.assertEqual(resolved, target)
+
+    def test_valid_nested_path(self):
+        """Nested paths within workspace resolve properly."""
+        sub = self.workspace_path / "sub" / "folder"
+        sub.mkdir(parents=True)
+        target = sub / "nested.py"
+        target.write_text("print('test')", encoding="utf-8")
+        resolved = tools._resolve_path("sub/folder/nested.py")
+        self.assertEqual(resolved, target)
+
+    def test_directory_traversal_dot_dot_rejected(self):
+        """Attempting to escape using '..' raises PermissionError."""
+        with self.assertRaises(PermissionError):
+            tools._resolve_path("../outside.txt")
+
+    def test_deep_directory_traversal_rejected(self):
+        """Multiple '..' traversals are caught and rejected."""
+        with self.assertRaises(PermissionError):
+            tools._resolve_path("foo/bar/../../../../etc/passwd")
+
+    def test_absolute_path_outside_rejected(self):
+        """Absolute paths pointing outside the workspace raise PermissionError."""
+        with self.assertRaises(PermissionError):
+            tools._resolve_path("/etc/passwd")
+
+    def test_prefix_collision_defense(self):
+        """Paths sharing the same prefix but outside workspace are rejected."""
+        fake_neighbor = self.workspace_path.parent / f"{self.workspace_path.name}-evil"
+        fake_neighbor.mkdir(exist_ok=True)
+        try:
+            with self.assertRaises(PermissionError):
+                tools._resolve_path(f"../{fake_neighbor.name}/secret.txt")
+        finally:
+            if fake_neighbor.exists():
+                fake_neighbor.rmdir()
+
+    def test_symlink_pointing_outside_rejected(self):
+        """Symlinks pointing to targets outside workspace are detected and blocked."""
+        outside_file = Path(self.temp_dir.name).parent / "outside_target.txt"
+        outside_file.write_text("sensitive", encoding="utf-8")
+        symlink_path = self.workspace_path / "leak_symlink"
+        
+        try:
+            os.symlink(outside_file, symlink_path)
+            with self.assertRaises(PermissionError):
+                tools._resolve_path("leak_symlink")
+        finally:
+            if outside_file.exists():
+                outside_file.unlink()
+
+    def test_absolute_path_inside_workspace_allowed(self):
+        """Absolute paths that reside inside WORKSPACE_DIR are permitted."""
+        target = self.workspace_path / "inside.txt"
+        target.write_text("ok", encoding="utf-8")
+        # Passing string of full absolute path
+        resolved = tools._resolve_path(str(target))
+        self.assertEqual(resolved, target)
+
+    def test_internal_symlink_allowed(self):
+        """Symlinks pointing to another file inside the workspace are allowed."""
+        real_file = self.workspace_path / "original.txt"
+        real_file.write_text("hello", encoding="utf-8")
+        symlink_file = self.workspace_path / "link.txt"
+        
+        os.symlink(real_file, symlink_file)
+        resolved = tools._resolve_path("link.txt")
+        self.assertEqual(resolved, real_file)
+
+
+class TestReadFileTool(unittest.TestCase):
+    """Verifies file reading, line numbers, line slices, and edge cases."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.workspace_path = Path(self.temp_dir.name).resolve()
+        self.patch_workspace = patch("tools.WORKSPACE_DIR", self.workspace_path)
+        self.patch_workspace.start()
+
+        # Create a sample multi-line file
+        self.sample_file = self.workspace_path / "sample.txt"
+        content = "\n".join(f"Line {i}" for i in range(1, 11))
+        self.sample_file.write_text(content, encoding="utf-8")
+
+    def tearDown(self):
+        self.patch_workspace.stop()
+        self.temp_dir.cleanup()
+
+    def test_read_entire_file(self):
+        """Reads full file with 1-indexed formatted line numbers."""
+        output = tools.read_file("sample.txt")
+        self.assertIn("--- File: sample.txt (Lines 1-10 of 10) ---", output)
+        self.assertIn("   1 | Line 1", output)
+        self.assertIn("  10 | Line 10", output)
+
+    def test_read_line_slice(self):
+        """Reads specific line range (e.g. lines 3 to 5)."""
+        output = tools.read_file("sample.txt", start_line=3, end_line=5)
+        self.assertIn("Lines 3-5 of 10", output)
+        self.assertIn("   3 | Line 3", output)
+        self.assertIn("   5 | Line 5", output)
+        self.assertNotIn("   2 | Line 2", output)
+        self.assertNotIn("   6 | Line 6", output)
+
+    def test_start_line_exceeds_total(self):
+        """start_line > total_lines returns a clean error string."""
+        output = tools.read_file("sample.txt", start_line=15)
+        self.assertTrue(output.startswith("Error: start_line (15) exceeds total lines (10)."))
+
+    def test_missing_file_returns_error(self):
+        """Non-existent file returns a clean FileNotFoundError message."""
+        output = tools.read_file("does_not_exist.txt")
+        self.assertIn("Error: File 'does_not_exist.txt' not found.", output)
+
+    def test_reading_directory_returns_error(self):
+        """Attempting to read a directory gives helpful directive."""
+        sub = self.workspace_path / "subdir"
+        sub.mkdir()
+        output = tools.read_file("subdir")
+        self.assertIn("Error: 'subdir' is a directory. Use list_directory instead.", output)
+
+    def test_reading_binary_file(self):
+        """Reading binary file gracefully returns decoding error message."""
+        bin_file = self.workspace_path / "binary.bin"
+        bin_file.write_bytes(b"\x80\x81\xFF\xFE\x00\x01")
+        output = tools.read_file("binary.bin")
+        self.assertIn("Error: Cannot read 'binary.bin' (binary or unsupported encoding).", output)
+
+    def test_read_file_traversal_blocked(self):
+        """Path traversal is blocked with Access denied error."""
+        output = tools.read_file("../../etc/passwd")
+        self.assertIn("Error: Access denied:", output)
+
+    def test_end_line_clamping(self):
+        """end_line exceeding total_lines is clamped to the last line."""
+        output = tools.read_file("sample.txt", start_line=8, end_line=100)
+        self.assertIn("Lines 8-10 of 10", output)
+        self.assertIn("   8 | Line 8", output)
+        self.assertIn("  10 | Line 10", output)
+
+    def test_utf8_encoding_preserved(self):
+        """Multi-byte UTF-8 characters (emojis, accents) read accurately."""
+        utf8_file = self.workspace_path / "utf8.txt"
+        utf8_file.write_text("Hola mundo! 🚀 Configuración", encoding="utf-8")
+        output = tools.read_file("utf8.txt")
+        self.assertIn("Hola mundo! 🚀 Configuración", output)
+
+
+class TestListDirectoryTool(unittest.TestCase):
+    """Verifies directory listing, filtering, and safety checks."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.workspace_path = Path(self.temp_dir.name).resolve()
+        self.patch_workspace = patch("tools.WORKSPACE_DIR", self.workspace_path)
+        self.patch_workspace.start()
+
+        # Seed workspace files and folders
+        (self.workspace_path / "alpha.txt").write_text("sample content", encoding="utf-8")
+        (self.workspace_path / "beta_dir").mkdir()
+        # Seed ignored folders
+        (self.workspace_path / ".git").mkdir()
+        (self.workspace_path / "__pycache__").mkdir()
+
+    def tearDown(self):
+        self.patch_workspace.stop()
+        self.temp_dir.cleanup()
+
+    def test_list_directory_filters_noise(self):
+        """Lists directory contents while filtering .git and __pycache__."""
+        output = tools.list_directory(".")
+        self.assertIn("[FILE] alpha.txt", output)
+        self.assertIn("[DIR]  beta_dir/", output)
+        self.assertNotIn(".git", output)
+        self.assertNotIn("__pycache__", output)
+
+    def test_list_directory_on_file_returns_error(self):
+        """Passing a file to list_directory suggests read_file."""
+        output = tools.list_directory("alpha.txt")
+        self.assertIn("Error: 'alpha.txt' is a file. Use read_file instead.", output)
+
+    def test_list_directory_non_existent(self):
+        """Non-existent directory returns error message."""
+        output = tools.list_directory("missing_dir")
+        self.assertIn("Error: Directory 'missing_dir' not found.", output)
+
+    def test_list_directory_traversal_blocked(self):
+        """Directory traversal via list_directory is blocked."""
+        output = tools.list_directory("../..")
+        self.assertIn("Error: Access denied:", output)
+    
+    def test_list_subdirectory(self):
+        """Listing a subfolder displays its specific contents."""
+        sub = self.workspace_path / "nested_dir"
+        sub.mkdir()
+        (sub / "child.txt").write_text("child content", encoding="utf-8")
+        
+        output = tools.list_directory("nested_dir")
+        self.assertIn("--- Directory: nested_dir", output)
+        self.assertIn("[FILE] child.txt", output)
+
+
+class TestToolRegistryAndSchemas(unittest.TestCase):
+    """Verifies metadata, tiers, and Gemini schema formats."""
+
+    def test_registry_contains_all_tools(self):
+        """Registry registers read_file, list_directory, and execute_python_code."""
+        expected = {"read_file", "list_directory", "execute_python_code"}
+        self.assertTrue(expected.issubset(set(tools.TOOL_REGISTRY.keys())))
+
+    def test_tier_policies(self):
+        """Tier 1 tools must be auto-approved; Tier 2 must require approval."""
+        self.assertFalse(tools.TOOL_REGISTRY["read_file"].requires_approval)
+        self.assertFalse(tools.TOOL_REGISTRY["list_directory"].requires_approval)
+        self.assertTrue(tools.TOOL_REGISTRY["execute_python_code"].requires_approval)
+
+    def test_get_tool_schemas_gemini_format(self):
+        """Bundled schemas match the Google GenAI function declaration format."""
+        schemas = tools.get_tool_schemas()
+        self.assertIsInstance(schemas, list)
+        self.assertEqual(len(schemas), len(tools.TOOL_REGISTRY))
+
+        for entry in schemas:
+            self.assertEqual(entry["type"], "function")
+            self.assertIn("name", entry)
+            self.assertIn("description", entry)
+            self.assertIn("parameters", entry)
+
+class TestExecutePythonCode(unittest.TestCase):
+    """Verifies gVisor sandbox invocation wrapper and error directives."""
+
+    @patch("subprocess.run")
+    def test_execute_success(self, mock_run):
+        """Successful execution returns stdout."""
+        mock_run.return_value = MagicMock(returncode=0, stdout="42\n", stderr="")
+        result = tools.execute_python_code("print(42)")
+        self.assertEqual(result, "42\n")
+
+    @patch("subprocess.run")
+    def test_execute_failure_includes_system_directive(self, mock_run):
+        """Runtime error returns stderr along with the self-healing directive."""
+        mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="ZeroDivisionError: division by zero")
+        result = tools.execute_python_code("1 / 0")
+        self.assertIn("ZeroDivisionError", result)
+        self.assertIn("SYSTEM DIRECTIVE: Analyze the traceback", result)
+
+    @patch("subprocess.run", side_effect=subprocess.TimeoutExpired(cmd="podman", timeout=10))
+    def test_execute_timeout(self, mock_run):
+        """TimeoutExpired returns clean timeout error."""
+        result = tools.execute_python_code("while True: pass")
+        self.assertEqual(result, "Error: Execution timed out.")
+
+if __name__ == "__main__":
+    unittest.main()
