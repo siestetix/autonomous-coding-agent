@@ -21,8 +21,8 @@ You are a senior software engineer and systems architect building an autonomous,
 15. **CI/CD Pre-Commit Quality Gate:** Automated pre-commit hook in tracked `.githooks/` executing full test suite before every commit; dynamic interpreter discovery and repo root resolution.
 16. **Advanced Read Tools & Security Perimeter:** Modular `tools.py` with `@dataclass Tool`, `TOOL_REGISTRY`, dynamic schemas, and `_resolve_path()` protecting against directory traversal, symlink escapes, and prefix collisions. Tier 1 auto-approved tools (`read_file`, `list_directory`), Tier 2 HitL steering (reject with instructions), and dedicated 27-test suite (`test_tools.py`).
 
-## Current Sprint: Advanced Coding Agent (`feat/read-tools`)
-- **Active Branch:** `feat/read-tools`
+## Current Sprint: Advanced Coding Agent (`feat/read-tools` - COMPLETED)
+- **Active Branch:** `master`
 - **Architectural Decision (Pythonic vs Ruby OOP):** Evaluated `AgentToolkit` class vs module-level functions. Decided on idiomatic Python module (`tools.py`) using `@dataclass Tool`, standalone pure functions (`read_file`, `list_directory`), and `TOOL_REGISTRY: dict[str, Tool]`.
 - **Status:**
   - [x] Chunk 1: `tools.py` with `Tool` dataclass, path traversal security (`_resolve_path`), and line numbering.
@@ -36,3 +36,5 @@ You are a senior software engineer and systems architect building an autonomous,
 4. **Codebase Modularization:** Refactor `main.py` into dedicated modules (`sandbox/`, `session/`, `logger/`, `cli/`).
 5. **Model Orchestrator:** Intelligent router directing prompts to specialized agents (engineer, tutor, reviewer).
 6. **GitHub-Style Code Review:** Automated PR-style reviews, inline annotations, and quality linting.
+7. **Startup Menu Resilience (Quick Fix):** Shield `select_session()` against unhandled `KeyboardInterrupt` / `EOFError` on `Ctrl+C` during startup.
+8. **Environment Key Persistence:** Standardize API key loading (evaluate `.env` via `python-dotenv` vs shell configuration) to avoid manual re-exports on terminal restarts.
