@@ -3,10 +3,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Callable
 from pathlib import Path
-
-# --- Workspace Configuration ---
-BASE_DIR = Path(__file__).resolve().parent
-WORKSPACE_DIR = BASE_DIR
+from config import WORKSPACE_DIR
 
 def _resolve_path(path: str) -> Path:
     """Internal helper: Resolves any relative or absolute path against WORKSPACE_DIR.

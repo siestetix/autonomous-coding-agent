@@ -3,13 +3,8 @@ import json
 from datetime import datetime
 from google import genai
 from google.genai import errors
+from config import BASE_DIR, SESSIONS_FILE, LOG_FILE, CONTEXT_DIR
 from tools import TOOL_REGISTRY, get_tool_schemas
-
-# --- Configuration & Paths ---
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-SESSIONS_FILE = os.path.join(BASE_DIR, "sessions.json")
-LOG_FILE = os.path.join(BASE_DIR, "agent.log")
-CONTEXT_DIR = os.path.join(BASE_DIR, "context")
 
 def log_interaction(event_name: str, interaction):
     """Appends full interaction payload to agent.log."""
