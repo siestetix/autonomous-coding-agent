@@ -5,30 +5,7 @@ from google import genai
 from google.genai import errors
 from config import BASE_DIR, SESSIONS_FILE, LOG_FILE, CONTEXT_DIR
 from tools import TOOL_REGISTRY, get_tool_schemas
-
-def log_interaction(event_name: str, interaction):
-    """Appends full interaction payload to agent.log."""
-    try:
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        interaction_id = getattr(interaction, "id", "N/A")
-        
-        if hasattr(interaction, "model_dump"):
-            data = json.dumps(interaction.model_dump(), indent=2, default=str)
-        elif interaction:
-            data = str(interaction)
-        else:
-            data = "{}"
-        
-        entry = (
-            f"\n{'='*80}\n"
-            f"[{timestamp}] EVENT: {event_name} | ID: {interaction_id}\n"
-            f"{data}\n"
-            f"{'='*80}\n"
-        )
-        with open(LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(entry)
-    except Exception as e:
-        print(f"[LOGGING ERROR]: {e}")
+from logger import log_interaction
 
 def load_context(role: str = "engineer") -> str:
     """Loads shared guidelines and role-specific context into system instructions."""

@@ -26,7 +26,7 @@ class TestFileSystemAndEncoding(unittest.TestCase):
         # Patch paths in main
         self.patch_context = patch("main.CONTEXT_DIR", self.context_dir)
         self.patch_sessions = patch("main.SESSIONS_FILE", self.sessions_file)
-        self.patch_log = patch("main.LOG_FILE", self.log_file)
+        self.patch_log = patch("logger.LOG_FILE", self.log_file)
         self.patch_context.start()
         self.patch_sessions.start()
         self.patch_log.start()
