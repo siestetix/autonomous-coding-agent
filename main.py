@@ -1,57 +1,11 @@
-import os
-import json
-from datetime import datetime
 from google import genai
 from google.genai import errors
-from config import BASE_DIR, SESSIONS_FILE, LOG_FILE, CONTEXT_DIR
+from config import BASE_DIR
 from tools import TOOL_REGISTRY, get_tool_schemas
 from logger import log_interaction
-from session import generate_summary, load_sessions, save_session, select_session
-
-def load_context(role: str = "engineer") -> str:
-    """Loads shared guidelines and role-specific context into system instructions."""
-    parts = []
-    for filename in ["shared.md", f"{role}.md"]:
-        path = os.path.join(CONTEXT_DIR, filename)
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                content = f.read().strip()
-                if content:
-                    parts.append(content)
-        except FileNotFoundError:
-            pass
-        except Exception as e:
-            print(f"[WARNING] Could not read {path}: {e}")
-
-    return "\n\n".join(parts)
-
-def get_user_input() -> str:
-    """Collects multiline user input until EOF (Ctrl+D) or 'END' on a new line.
-    Protects drafts from accidental Ctrl+C copy shortcuts."""
-    print("\n[USER] (Paste/type freely; press Ctrl+D or type 'END' on a new line to submit):")
-    lines = []
-    while True:
-        try:
-            line = input()
-            if line.strip() == "END":
-                break
-            lines.append(line)
-        except EOFError:
-            break
-        except KeyboardInterrupt:
-            print("\n[Ctrl+C DETECTED] (Note: Use Ctrl+Shift+C to copy in terminal)")
-            try:
-                action = "Discard draft and exit?" if lines else "Terminate agent and save session?"
-                confirm = input(f"{action} [y/N]: ").strip().lower()
-                if confirm in ["y", "yes"]:
-                    return "exit"
-                # Accidental press: preserve everything
-                print("Draft preserved. Continue typing (Ctrl+D or 'END' to submit):")
-                continue
-            except (KeyboardInterrupt, EOFError):
-                # A second immediate Ctrl+C signals intent to force exit
-                return "exit"
-    return "\n".join(lines).strip()
+from session import generate_summary, save_session, select_session
+from context import load_context
+from cli import get_user_input
 
 if __name__ == "__main__":
     client = genai.Client()

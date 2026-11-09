@@ -7,6 +7,7 @@ import os
 import json
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 # Import the module under test
@@ -18,12 +19,12 @@ class TestFileSystemAndEncoding(unittest.TestCase):
 
     def setUp(self):
         self.test_dir = tempfile.TemporaryDirectory()
-        self.context_dir = os.path.join(self.test_dir.name, "context")
+        self.context_dir = Path(self.test_dir.name) / "context"
         os.makedirs(self.context_dir)
         self.log_file = os.path.join(self.test_dir.name, "agent.log")
 
         # Patch paths in main
-        self.patch_context = patch("main.CONTEXT_DIR", self.context_dir)
+        self.patch_context = patch("context.CONTEXT_DIR", self.context_dir)
         self.patch_log = patch("logger.LOG_FILE", self.log_file)
         self.patch_context.start()
         self.patch_log.start()
