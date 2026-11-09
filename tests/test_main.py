@@ -20,20 +20,16 @@ class TestFileSystemAndEncoding(unittest.TestCase):
         self.test_dir = tempfile.TemporaryDirectory()
         self.context_dir = os.path.join(self.test_dir.name, "context")
         os.makedirs(self.context_dir)
-        self.sessions_file = os.path.join(self.test_dir.name, "sessions.json")
         self.log_file = os.path.join(self.test_dir.name, "agent.log")
 
         # Patch paths in main
         self.patch_context = patch("main.CONTEXT_DIR", self.context_dir)
-        self.patch_sessions = patch("main.SESSIONS_FILE", self.sessions_file)
         self.patch_log = patch("logger.LOG_FILE", self.log_file)
         self.patch_context.start()
-        self.patch_sessions.start()
         self.patch_log.start()
 
     def tearDown(self):
         self.patch_context.stop()
-        self.patch_sessions.stop()
         self.patch_log.stop()
         self.test_dir.cleanup()
 
@@ -57,21 +53,6 @@ class TestFileSystemAndEncoding(unittest.TestCase):
         self.assertIn("SHARED RULES: UTF-8 ✔", tutor_context)
         self.assertIn("TUTOR INSTRUCTIONS: 🐍", tutor_context)
 
-    def test_load_sessions_missing_file(self):
-        """load_sessions should return [] silently if sessions.json does not exist."""
-        sessions = main.load_sessions()
-        self.assertEqual(sessions, [])
-
-    def test_load_sessions_corrupted_json(self):
-        """load_sessions should print warning and return [] if file contains invalid JSON."""
-        with open(self.sessions_file, "w", encoding="utf-8") as f:
-            f.write("{ invalid json payload ...")
-
-        with patch("builtins.print") as mock_print:
-            sessions = main.load_sessions()
-            self.assertEqual(sessions, [])
-            mock_print.assert_called()
-
     def test_log_interaction_handles_strings_and_models(self):
         """log_interaction should support Pydantic objects, strings, and None without AttributeError."""
         # 1. Pydantic-like object with model_dump
@@ -93,83 +74,6 @@ class TestFileSystemAndEncoding(unittest.TestCase):
             self.assertIn("int_123", log_contents)
             self.assertIn("Bad request syntax error", log_contents)
             self.assertIn("EMPTY_EVENT", log_contents)
-
-
-class TestSessionPersistence(unittest.TestCase):
-    """Verifies session saving, role preservation, and timestamp invariants."""
-
-    def setUp(self):
-        self.test_dir = tempfile.TemporaryDirectory()
-        self.sessions_file = os.path.join(self.test_dir.name, "sessions.json")
-        self.patch_sessions = patch("main.SESSIONS_FILE", self.sessions_file)
-        self.patch_sessions.start()
-
-    def tearDown(self):
-        self.patch_sessions.stop()
-        self.test_dir.cleanup()
-
-    def test_save_new_session(self):
-        """save_session should insert new sessions at index 0 with role."""
-        main.save_session("id_1", "Summary 1", original_session_id=None, role="engineer")
-        sessions = main.load_sessions()
-        self.assertEqual(len(sessions), 1)
-        self.assertEqual(sessions[0]["id"], "id_1")
-        self.assertEqual(sessions[0]["role"], "engineer")
-
-    def test_update_existing_session_preserves_timestamp(self):
-        """Updating a resumed session must update ID, summary, role, but preserve creation timestamp."""
-        # Prepopulate existing session with custom timestamp
-        initial_data = [
-            {"id": "old_id", "timestamp": "2025-01-01 10:00", "summary": "Old summary", "role": "engineer"}
-        ]
-        with open(self.sessions_file, "w", encoding="utf-8") as f:
-            json.dump(initial_data, f)
-
-        # Update session with a new interaction id and new role
-        main.save_session("new_id", "Updated summary", original_session_id="old_id", role="python_tutor")
-
-        sessions = main.load_sessions()
-        self.assertEqual(len(sessions), 1)
-        self.assertEqual(sessions[0]["id"], "new_id")
-        self.assertEqual(sessions[0]["summary"], "Updated summary")
-        self.assertEqual(sessions[0]["role"], "python_tutor")
-        self.assertEqual(sessions[0]["timestamp"], "2025-01-01 10:00")  # Timestamp preserved!
-
-
-class TestSessionSelectionMenu(unittest.TestCase):
-    """Verifies menu display and role defaulting."""
-
-    def setUp(self):
-        self.test_dir = tempfile.TemporaryDirectory()
-        self.sessions_file = os.path.join(self.test_dir.name, "sessions.json")
-        self.patch_sessions = patch("main.SESSIONS_FILE", self.sessions_file)
-        self.patch_sessions.start()
-
-    def tearDown(self):
-        self.patch_sessions.stop()
-        self.test_dir.cleanup()
-
-    @patch("builtins.input", side_effect=["1"])
-    def test_select_existing_session(self, mock_input):
-        """Selecting an existing session should return (id, role)."""
-        initial_data = [{"id": "saved_id", "timestamp": "2026-10-23", "summary": "test", "role": "python_tutor"}]
-        with open(self.sessions_file, "w", encoding="utf-8") as f:
-            json.dump(initial_data, f)
-
-        session_id, role = main.select_session()
-        self.assertEqual(session_id, "saved_id")
-        self.assertEqual(role, "python_tutor")
-
-    @patch("builtins.input", side_effect=["N", "2"])
-    def test_select_fresh_session_python_tutor(self, mock_input):
-        """Choosing 'N' followed by '2' should return (None, 'python_tutor')."""
-        initial_data = [{"id": "saved_id", "timestamp": "2026-10-23", "summary": "test"}]
-        with open(self.sessions_file, "w", encoding="utf-8") as f:
-            json.dump(initial_data, f)
-
-        session_id, role = main.select_session()
-        self.assertIsNone(session_id)
-        self.assertEqual(role, "python_tutor")
 
 
 class TestRecoveryLogicConditions(unittest.TestCase):

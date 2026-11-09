@@ -21,21 +21,21 @@ You are a senior software engineer and systems architect building an autonomous,
 15. **CI/CD Pre-Commit Quality Gate:** Automated pre-commit hook in tracked `.githooks/` executing full test suite before every commit; dynamic interpreter discovery and repo root resolution.
 16. **Advanced Read Tools & Security Perimeter:** Modular `tools.py` with `@dataclass Tool`, `TOOL_REGISTRY`, dynamic schemas, and `_resolve_path()` protecting against directory traversal, symlink escapes, and prefix collisions. Tier 1 auto-approved tools (`read_file`, `list_directory`), Tier 2 HitL steering (reject with instructions), and dedicated 27-test suite (`test_tools.py`).
 
-# Current Sprint: Codebase Modularization (`refactor/modularize-core`)
-- **Active Branch:** `master`
+## Current Sprint: Codebase Modularization (`refactor/modularize-core`)
+- **Active Branch:** `refactor/modularize-core`
 - **Architectural Strategy:** Decouple monolithic `main.py` into dedicated leaf and coordinator modules.
 - **Status:**
   - [x] Chunk 1: Extracted `config.py` (centralized `pathlib.Path` single source of truth for workspace and data files).
   - [x] Chunk 2: Extracted `logger.py` (audit logging for Pydantic models, raw strings, and errors).
-  - [ ] Chunk 3 (NEXT UP): Extract `session.py` (load/save/resume sessions, summary generation, and `select_session` Ctrl+C fix).
-  - [ ] Chunk 4: Extract `cli.py` (multiline input, draft protection).
+  - [x] Chunk 3: Extracted `session.py` (persistence, menu, summaries), resolved startup `Ctrl+C` crash, modularized `tests/` package, and upgraded pre-commit hook discovery.
+  - [ ] Chunk 4 (NEXT UP): Extract `cli.py` (multiline input, draft protection, terminal interrupt controls).
 
 ## Active Engineering Goals & Backlog
 1. **File Modification Tools (`write_file`, `edit_file`):** Add safe write capabilities with unified diff previews and Tier 2 HitL approval gates.
 2. **Intent Transparency & Steerability:** Structured `[INTENT]` planning blocks declared before tool execution.
 3. **Automated Live Compaction Pipeline:** Periodic state distillation into context memory to bridge ephemeral Google sessions with persistent disk context.
-4. **Codebase Modularization:** Refactor `main.py` into dedicated modules (`sandbox/`, `session/`, `logger/`, `cli/`).
+4. **Codebase Modularization (IN PROGRESS):** Decouple `main.py` into clean modules (`config`, `logger`, `session`, `cli`).
 5. **Model Orchestrator:** Intelligent router directing prompts to specialized agents (engineer, tutor, reviewer).
 6. **GitHub-Style Code Review:** Automated PR-style reviews, inline annotations, and quality linting.
-7. **Startup Menu Resilience (Quick Fix):** Shield `select_session()` against unhandled `KeyboardInterrupt` / `EOFError` on `Ctrl+C` during startup.
+7. **Startup Menu Resilience:** [COMPLETED in Chunk 3] Shielded `select_session()` against `KeyboardInterrupt` / `EOFError` with clean `sys.exit(0)`.
 8. **Environment Key Persistence:** Standardize API key loading (evaluate `.env` via `python-dotenv` vs shell configuration) to avoid manual re-exports on terminal restarts.

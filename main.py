@@ -6,6 +6,7 @@ from google.genai import errors
 from config import BASE_DIR, SESSIONS_FILE, LOG_FILE, CONTEXT_DIR
 from tools import TOOL_REGISTRY, get_tool_schemas
 from logger import log_interaction
+from session import generate_summary, load_sessions, save_session, select_session
 
 def load_context(role: str = "engineer") -> str:
     """Loads shared guidelines and role-specific context into system instructions."""
@@ -23,78 +24,6 @@ def load_context(role: str = "engineer") -> str:
             print(f"[WARNING] Could not read {path}: {e}")
 
     return "\n\n".join(parts)
-
-def load_sessions() -> list[dict]:
-    """Loads saved sessions from disk."""
-    try:
-        with open(SESSIONS_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            return data if isinstance(data, list) else []
-    except FileNotFoundError:
-        return []
-    except json.JSONDecodeError as e:
-        print(f"\n[WARNING] '{SESSIONS_FILE}' is corrupted or invalid JSON ({e}). Starting with an empty session list.")
-        return []
-
-def save_session(latest_session_id: str, summary: str, original_session_id: str | None = None, role: str = "engineer"):
-    """Saves or updates a session entry in sessions.json while preserving creation timestamp."""
-    sessions = load_sessions()
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-
-    if original_session_id:
-        for item in sessions:
-            if item.get("id") == original_session_id:
-                item["id"] = latest_session_id
-                item["summary"] = summary
-                item["role"] = role
-                break
-        else:
-            sessions.insert(0, {"id": latest_session_id, "timestamp": timestamp, "summary": summary, "role": role})
-    else:
-        sessions.insert(0, {"id": latest_session_id, "timestamp": timestamp, "summary": summary, "role": role})
-
-    try:
-        with open(SESSIONS_FILE, "w", encoding="utf-8") as f:
-            json.dump(sessions, f, indent=2)
-    except Exception as e:
-        print(f"\n[WARNING] Could not save session to {SESSIONS_FILE}: {e}")
-
-def select_session() -> tuple[str | None, str]:
-    """Presents a menu of previous sessions or starts a fresh one with a chosen role."""
-    sessions = load_sessions()
-    if sessions:
-        print("\n--- Previous Sessions ---")
-        for idx, s in enumerate(sessions, 1):
-            role_tag = f" [{s.get('role', 'engineer')}]"
-            print(f"  [{idx}]{role_tag} {s.get('timestamp')} - {s.get('summary')}")
-        print("  [N] Start fresh session")
-        choice = input("\nSelect session to resume (number or 'N'): ").strip().lower()
-        if choice.isdigit() and 1 <= int(choice) <= len(sessions):
-            chosen = sessions[int(choice) - 1]
-            print(f"Resuming session: {chosen['id']}")
-            return chosen["id"], chosen.get("role", "engineer")
-
-    # Fresh session role selection
-    print("\n--- Available Roles ---")
-    print("  [1] Software Engineer (Default)")
-    print("  [2] Python Tutor")
-    role_choice = input("Select role (1 or 2, default 1): ").strip()
-    role = "python_tutor" if role_choice == "2" else "engineer"
-    return None, role
-
-def generate_summary(client: genai.Client, interaction_id: str) -> str:
-    """Generates an automatic summary (under 140 chars) on exit."""
-    try:
-        summary_interaction = client.interactions.create(
-            model="gemini-3.8-flash",
-            previous_interaction_id=interaction_id,
-            input="Provide a brief summary of our conversation in under 140 characters. Output only the summary, nothing else."
-        )
-        log_interaction("EXIT_SUMMARY_INTERACTION", summary_interaction)
-        return summary_interaction.output_text.strip()
-    except Exception as e:
-        log_interaction(f"EXIT_SUMMARY_ERROR: {e}", None)
-        return "Session ended without summary."
 
 def get_user_input() -> str:
     """Collects multiline user input until EOF (Ctrl+D) or 'END' on a new line.

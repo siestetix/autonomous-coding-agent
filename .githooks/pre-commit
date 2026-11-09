@@ -26,7 +26,7 @@ fi
 echo "Using Python: $PYTHON_BIN"
 
 # 3. Run the test suite
-$PYTHON_BIN test_main.py -v
+$PYTHON_BIN -m unittest discover -s tests -v
 TEST_STATUS=$?
 
 # 4. Check results (-ne: Not Equal to 0)
