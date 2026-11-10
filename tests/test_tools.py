@@ -236,18 +236,72 @@ class TestListDirectoryTool(unittest.TestCase):
         self.assertIn("[FILE] child.txt", output)
 
 
+class TestWriteFileTool(unittest.TestCase):
+    """Verifies atomic file writing, directory auto-creation, and safety boundaries."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.workspace_path = Path(self.temp_dir.name).resolve()
+        self.patch_workspace = patch("tools.WORKSPACE_DIR", self.workspace_path)
+        self.patch_workspace.start()
+
+    def tearDown(self):
+        self.patch_workspace.stop()
+        self.temp_dir.cleanup()
+
+    def test_write_new_file(self):
+        """Creates a new file with exact content and UTF-8 encoding."""
+        result = tools.write_file("new_file.txt", "Hello, World! 🚀")
+        self.assertIn("Successfully wrote", result)
+        
+        target = self.workspace_path / "new_file.txt"
+        self.assertTrue(target.exists())
+        self.assertEqual(target.read_text(encoding="utf-8"), "Hello, World! 🚀")
+
+    def test_write_overwrites_existing_file(self):
+        """Atomically replaces content of an existing file."""
+        target = self.workspace_path / "existing.txt"
+        target.write_text("Old content", encoding="utf-8")
+
+        result = tools.write_file("existing.txt", "New content")
+        self.assertIn("Successfully wrote", result)
+        self.assertEqual(target.read_text(encoding="utf-8"), "New content")
+
+    def test_write_creates_parent_directories(self):
+        """Automatically creates nested parent directories if they don't exist."""
+        result = tools.write_file("nested/sub/folder/file.py", "print('hello')")
+        self.assertIn("Successfully wrote", result)
+
+        target = self.workspace_path / "nested" / "sub" / "folder" / "file.py"
+        self.assertTrue(target.exists())
+        self.assertEqual(target.read_text(encoding="utf-8"), "print('hello')")
+
+    def test_write_traversal_blocked(self):
+        """Rejects paths that escape the workspace boundary."""
+        result = tools.write_file("../../escape.txt", "malicious payload")
+        self.assertIn("Error: Access denied:", result)
+
+    def test_write_to_existing_directory_fails(self):
+        """Attempting to write a file over an existing folder returns a clean error."""
+        sub = self.workspace_path / "some_dir"
+        sub.mkdir()
+        result = tools.write_file("some_dir", "content")
+        self.assertIn("is a directory", result)
+
+
 class TestToolRegistryAndSchemas(unittest.TestCase):
     """Verifies metadata, tiers, and Gemini schema formats."""
 
     def test_registry_contains_all_tools(self):
         """Registry registers read_file, list_directory, and execute_python_code."""
-        expected = {"read_file", "list_directory", "execute_python_code"}
+        expected = {"read_file", "list_directory", "write_file", "execute_python_code"}
         self.assertTrue(expected.issubset(set(tools.TOOL_REGISTRY.keys())))
 
     def test_tier_policies(self):
         """Tier 1 tools must be auto-approved; Tier 2 must require approval."""
         self.assertFalse(tools.TOOL_REGISTRY["read_file"].requires_approval)
         self.assertFalse(tools.TOOL_REGISTRY["list_directory"].requires_approval)
+        self.assertTrue(tools.TOOL_REGISTRY["write_file"].requires_approval)
         self.assertTrue(tools.TOOL_REGISTRY["execute_python_code"].requires_approval)
 
     def test_get_tool_schemas_gemini_format(self):

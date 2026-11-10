@@ -1,5 +1,6 @@
 import os
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from typing import Callable
 from pathlib import Path
@@ -98,6 +99,41 @@ def list_directory(path: str = ".") -> str:
     header = f"--- Directory: {path or '.'} ({len(dirs)} dirs, {len(files)} files) ---"
     return "\n".join([header] + dirs + files)
 
+def write_file(path: str, content: str) -> str:
+    """Writes content to a file in the workspace using atomic replacement.
+    Automatically creates any missing parent directories.
+    """
+    if path.endswith(("/", "\\")):
+        return f"Error: '{path}' indicates a directory (trailing slash). write_file can only write files."
+    try:
+        target = _resolve_path(path)
+    except PermissionError as e:
+        return f"Error: {e}"
+
+    if target.exists() and target.is_dir():
+        return f"Error: '{path}' is a directory. Cannot overwrite a directory with a file."
+
+    temp_path = None
+    try:
+        # 1. Ensure parent directories exist
+        target.parent.mkdir(parents=True, exist_ok=True)
+
+        # 2. Write to a temporary file in the same directory (required for atomic rename)
+        with tempfile.NamedTemporaryFile("w", dir=target.parent, delete=False, encoding="utf-8") as f:
+            f.write(content)
+            temp_path = Path(f.name)
+
+        # 3. Instant atomic pointer swap
+        os.replace(temp_path, target)
+
+        line_count = len(content.splitlines())
+        return f"Successfully wrote {len(content.encode('utf-8'))} bytes ({line_count} lines) to '{path}'."
+    except Exception as e:
+        # Clean up temporary file if write failed midway
+        if temp_path and temp_path.exists():
+            temp_path.unlink()
+        return f"Error writing to '{path}': {e}"
+
 def execute_python_code(code: str) -> str:
     """Executes Python code inside an ephemeral gVisor container."""
     docker_command = [
@@ -161,6 +197,19 @@ list_directory_schema = {
     }
 }
 
+write_file_schema = {
+    "name": "write_file",
+    "description": "Writes full content to a file within the workspace. Creates parent directories automatically. Overwrites existing files atomically.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "path": {"type": "string", "description": "Relative path to the file to create or overwrite."},
+            "content": {"type": "string", "description": "The full text content to write."}
+        },
+        "required": ["path", "content"]
+    }
+}
+
 execute_code_schema = {
     "name": "execute_python_code",
     "description": "Executes Python code in an isolated gVisor sandbox. Use this to run scripts, calculate, or test code.",
@@ -188,6 +237,12 @@ TOOL_REGISTRY: dict[str, Tool] = {
         schema=list_directory_schema,
         handler=list_directory,
         requires_approval=False  # Tier 1: Auto-approved
+    ),
+    "write_file": Tool(
+        name="write_file",
+        schema=write_file_schema,
+        handler=write_file,
+        requires_approval=True   # Tier 2: HitL gate
     ),
     "execute_python_code": Tool(
         name="execute_python_code",
