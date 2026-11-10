@@ -6,6 +6,7 @@ from logger import log_interaction
 from session import generate_summary, save_session, select_session
 from context import load_context
 from cli import get_user_input
+from diff_utils import generate_unified_diff, colorize_diff
 
 if __name__ == "__main__":
     client = genai.Client()
@@ -13,7 +14,7 @@ if __name__ == "__main__":
 
     resumed_session_id, active_role = select_session()
     session_record_id = resumed_session_id  # Tracks the persistent row in sessions.json
-    interaction = None 
+    interaction = None
 
     # Outer loop for continous user input
     while True:
@@ -83,6 +84,16 @@ if __name__ == "__main__":
                                 for i, line in enumerate(generated_code.splitlines(), 1):
                                     print(f"{i:3d} | {line}")
                                 print("-" * 50)
+                            elif step.name == "write_file":
+                                target_path = tool_args.get("path", "")
+                                new_content = tool_args.get("content", "")
+                                raw_diff = generate_unified_diff(target_path, new_content)
+                                colored_diff = colorize_diff(raw_diff)
+                                print("\n" + "=" * 50)
+                                print(f"[PROPOSED FILE MODIFICATION]: {target_path}")
+                                print("-" * 50)
+                                print(colored_diff)
+                                print("-" * 50)
                             else:
                                 print(f"\n[APPROVAL REQUIRED] Tool: {step.name}")
                                 print(f"Arguments: {tool_args}")
@@ -129,12 +140,12 @@ if __name__ == "__main__":
                         )
                         log_interaction("TOOL_RESULT_INTERACTION", interaction)
                         break
-                
+
                 if not tool_called:
                     break
 
             print(f"\n[AGENT]:\n{interaction.output_text}")
-            
+
         except Exception as e:
             err_msg = str(e).lower()
             err_code = getattr(e, "code", getattr(e, "status_code", 400))
