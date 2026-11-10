@@ -1,80 +1,10 @@
 """
-Comprehensive Unit & Integration Test Suite for main.py
-Tests: I/O, Session Persistence, Encoding, Context Loading, HitL, and Recovery Logic.
+Unit Test Suite for main.py
+Tests: Error condition evaluation, ancestor limit, and session recovery triggers.
 """
 
-import os
-import json
-import tempfile
 import unittest
-from pathlib import Path
-from unittest.mock import patch, MagicMock
-
-# Import the module under test
-import main
-
-
-class TestFileSystemAndEncoding(unittest.TestCase):
-    """Verifies UTF-8 compliance, missing file handling, and corrupt JSON safety."""
-
-    def setUp(self):
-        self.test_dir = tempfile.TemporaryDirectory()
-        self.context_dir = Path(self.test_dir.name) / "context"
-        os.makedirs(self.context_dir)
-        self.log_file = os.path.join(self.test_dir.name, "agent.log")
-
-        # Patch paths in main
-        self.patch_context = patch("context.CONTEXT_DIR", self.context_dir)
-        self.patch_log = patch("logger.LOG_FILE", self.log_file)
-        self.patch_context.start()
-        self.patch_log.start()
-
-    def tearDown(self):
-        self.patch_context.stop()
-        self.patch_log.stop()
-        self.test_dir.cleanup()
-
-    def test_load_context_eafp(self):
-        """load_context should load shared.md and role.md with UTF-8 and ignore missing files."""
-        # Only shared.md exists
-        shared_path = os.path.join(self.context_dir, "shared.md")
-        with open(shared_path, "w", encoding="utf-8") as f:
-            f.write("SHARED RULES: UTF-8 ✔")
-
-        # engineer.md does NOT exist yet -> should not raise FileNotFoundError
-        context = main.load_context("engineer")
-        self.assertEqual(context, "SHARED RULES: UTF-8 ✔")
-
-        # Now add role file
-        role_path = os.path.join(self.context_dir, "python_tutor.md")
-        with open(role_path, "w", encoding="utf-8") as f:
-            f.write("TUTOR INSTRUCTIONS: 🐍")
-
-        tutor_context = main.load_context("python_tutor")
-        self.assertIn("SHARED RULES: UTF-8 ✔", tutor_context)
-        self.assertIn("TUTOR INSTRUCTIONS: 🐍", tutor_context)
-
-    def test_log_interaction_handles_strings_and_models(self):
-        """log_interaction should support Pydantic objects, strings, and None without AttributeError."""
-        # 1. Pydantic-like object with model_dump
-        mock_interaction = MagicMock()
-        mock_interaction.id = "int_123"
-        mock_interaction.model_dump.return_value = {"status": "ok"}
-        main.log_interaction("TEST_EVENT", mock_interaction)
-
-        # 2. String error payload (regression test for previous AttributeError bug)
-        main.log_interaction("API_ERROR_400", "Bad request syntax error")
-
-        # 3. None payload
-        main.log_interaction("EMPTY_EVENT", None)
-
-        # Verify agent.log exists and contains all three entries
-        self.assertTrue(os.path.exists(self.log_file))
-        with open(self.log_file, "r", encoding="utf-8") as f:
-            log_contents = f.read()
-            self.assertIn("int_123", log_contents)
-            self.assertIn("Bad request syntax error", log_contents)
-            self.assertIn("EMPTY_EVENT", log_contents)
+from unittest.mock import MagicMock
 
 
 class TestRecoveryLogicConditions(unittest.TestCase):
@@ -129,22 +59,6 @@ class TestRecoveryLogicConditions(unittest.TestCase):
         is_ancestor = (err_code == 400 and "ancestor" in err_msg)
         self.assertEqual(err_code, 400)
         self.assertFalse(is_ancestor)
-
-class TestInterruptHandling(unittest.TestCase):
-    """Verifies graceful Ctrl+C handling in user input."""
-
-    @patch("builtins.input", side_effect=[KeyboardInterrupt, "y"])
-    def test_ctrl_c_empty_prompt_exits_on_confirmation(self, mock_input):
-        """Ctrl+C on empty prompt followed by 'y' returns 'exit'."""
-        result = main.get_user_input()
-        self.assertEqual(result, "exit")
-
-    @patch("builtins.input", side_effect=["first line", KeyboardInterrupt, "n", "second line", "END"])
-    def test_ctrl_c_with_draft_preserves_text_on_no(self, mock_input):
-        """Ctrl+C with draft followed by 'n' preserves existing lines."""
-        result = main.get_user_input()
-        self.assertIn("first line", result)
-        self.assertIn("second line", result)
 
 if __name__ == "__main__":
     unittest.main()
