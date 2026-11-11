@@ -6,7 +6,7 @@ from logger import log_interaction
 from session import generate_summary, save_session, select_session
 from context import load_context
 from cli import get_user_input
-from diff_utils import generate_unified_diff, colorize_diff
+from diff_utils import colorize_diff, generate_patch_diff, generate_unified_diff
 
 if __name__ == "__main__":
     client = genai.Client()
@@ -75,34 +75,43 @@ if __name__ == "__main__":
                         if not tool:
                             result = f"Error: Unrecognized tool '{step.name}'."
                         elif tool.requires_approval:
-                            # 1. Custom preview depending on the tool
+                            # 1. Prepare preview title and body
+                            title = None
+                            body = None
+
                             if step.name == "execute_python_code":
-                                generated_code = tool_args.get("code", "")
-                                print("\n" + "=" * 50)
-                                print("[PROPOSED CODE FOR SANDBOX EXECUTION]:")
-                                print("-" * 50)
-                                for i, line in enumerate(generated_code.splitlines(), 1):
-                                    print(f"{i:3d} | {line}")
-                                print("-" * 50)
+                                title = "[PROPOSED CODE FOR SANDBOX EXECUTION]"
+                                lines = tool_args.get("code", "").splitlines()
+                                body = "\n".join(f"{i:3d} | {line}" for i, line in enumerate(lines, 1))
+
                             elif step.name == "write_file":
                                 target_path = tool_args.get("path", "")
-                                new_content = tool_args.get("content", "")
-                                raw_diff = generate_unified_diff(target_path, new_content)
-                                colored_diff = colorize_diff(raw_diff)
-                                print("\n" + "=" * 50)
-                                print(f"[PROPOSED FILE MODIFICATION]: {target_path}")
-                                print("-" * 50)
-                                print(colored_diff)
-                                print("-" * 50)
+                                title = f"[PROPOSED FILE MODIFICATION]: {target_path}"
+                                raw_diff = generate_unified_diff(target_path, tool_args.get("content", ""))
+                                body = colorize_diff(raw_diff)
+
+                            elif step.name == "patch_file":
+                                target_path = tool_args.get("path", "")
+                                title = f"[PROPOSED PATCH MODIFICATION]: {target_path}"
+                                raw_diff = generate_patch_diff(
+                                    target_path,
+                                    tool_args.get("search_block", ""),
+                                    tool_args.get("replace_block", "")
+                                )
+                                body = colorize_diff(raw_diff)
+
+                            # 2. Render the visual box (written once!)
+                            if title and body:
+                                print(f"\n{'=' * 50}\n{title}\n{'-' * 50}\n{body}\n{'-' * 50}")
                             else:
                                 print(f"\n[APPROVAL REQUIRED] Tool: {step.name}")
                                 print(f"Arguments: {tool_args}")
 
-                            # 2. Universal approval & feedback prompt
+                            # 3. Universal approval & feedback prompt
                             prompt_msg = f"Approve execution of {step.name}? [y = approve, n = reject, or type instructions]: "
                             user_decision = input(prompt_msg).strip()
 
-                            # 3. Decision handling
+                            # 4. Decision handling
                             if user_decision.lower() in ["y", "yes"]:
                                 result = tool.handler(**tool_args)
                             elif user_decision.lower() in ["n", "no", ""]:

@@ -42,7 +42,7 @@ def read_file(path: str, start_line: int = 1, end_line: int | None = None) -> st
         with open(full_path, "r", encoding="utf-8") as f:
             lines = f.readlines()
     except PermissionError as e:
-        return f"Error: {e}" 
+        return f"Error: {e}"
     except FileNotFoundError:
         return f"Error: File '{path}' not found."
     except IsADirectoryError:
@@ -134,6 +134,65 @@ def write_file(path: str, content: str) -> str:
             temp_path.unlink()
         return f"Error writing to '{path}': {e}"
 
+def patch_file(path: str, search_block: str, replace_block: str) -> str:
+    """Performs a surgical search-and-replace on a unique block of text in an existing file.
+    Uses atomic replacement and enforces exact, non-ambiguous matches.
+    """
+    if not search_block:
+        return "Error: search_block cannot be empty."
+
+    try:
+        target = _resolve_path(path)
+    except PermissionError as e:
+        return f"Error: {e}"
+
+    if not target.exists():
+        return f"Error: File '{path}' does not exist. Use write_file to create new files."
+    if not target.is_file():
+        return f"Error: '{path}' is a directory, not a regular file."
+
+    try:
+        raw_content = target.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return f"Error: Cannot patch '{path}' (binary or unsupported encoding)."
+    except Exception as e:
+        return f"Error reading '{path}': {e}"
+
+    # Normalize line endings to avoid CRLF / LF mismatches
+    content = raw_content.replace("\r\n", "\n")
+    search = search_block.replace("\r\n", "\n")
+    replace = replace_block.replace("\r\n", "\n")
+
+    # Strict uniqueness check
+    match_count = content.count(search)
+    if match_count == 0:
+        return (
+            f"Error: search_block not found in '{path}'. "
+            "Ensure exact whitespace and indentation matching. Use read_file to inspect lines."
+        )
+    if match_count > 1:
+        return (
+            f"Error: search_block is ambiguous (matches {match_count} times in '{path}'). "
+            "Include more surrounding context lines to make the match unique."
+        )
+
+    # 1 = replace at most 1 occurrence (defense-in-depth)
+    new_content = content.replace(search, replace, 1)
+
+    # Atomic write to disk
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile("w", dir=target.parent, delete=False, encoding="utf-8") as f:
+            f.write(new_content)
+            temp_path = Path(f.name)
+
+        os.replace(temp_path, target)
+        return f"Successfully patched '{path}' (1 occurrence replaced)."
+    except Exception as e:
+        if temp_path and temp_path.exists():
+            temp_path.unlink()
+        return f"Error writing patch to '{path}': {e}"
+
 def execute_python_code(code: str) -> str:
     """Executes Python code inside an ephemeral gVisor container."""
     docker_command = [
@@ -210,6 +269,20 @@ write_file_schema = {
     }
 }
 
+patch_file_schema = {
+    "name": "patch_file",
+    "description": "Performs a surgical search-and-replace on a unique block of text in an existing file. The search_block must match uniquely.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "path": {"type": "string", "description": "Relative path to the existing file to patch."},
+            "search_block": {"type": "string", "description": "The exact existing lines to find. Must match uniquely."},
+            "replace_block": {"type": "string", "description": "The new replacement lines."}
+        },
+        "required": ["path", "search_block", "replace_block"]
+    }
+}
+
 execute_code_schema = {
     "name": "execute_python_code",
     "description": "Executes Python code in an isolated gVisor sandbox. Use this to run scripts, calculate, or test code.",
@@ -242,6 +315,12 @@ TOOL_REGISTRY: dict[str, Tool] = {
         name="write_file",
         schema=write_file_schema,
         handler=write_file,
+        requires_approval=True   # Tier 2: HitL gate
+    ),
+    "patch_file": Tool(
+        name="patch_file",
+        schema=patch_file_schema,
+        handler=patch_file,
         requires_approval=True   # Tier 2: HitL gate
     ),
     "execute_python_code": Tool(

@@ -21,13 +21,14 @@ You are a senior software engineer and systems architect building an autonomous,
 15. **CI/CD Pre-Commit Quality Gate:** Automated pre-commit hook in tracked `.githooks/` executing full test suite before every commit; dynamic interpreter discovery and repo root resolution.
 16. **Advanced Read Tools & Security Perimeter:** Modular `tools.py` with `@dataclass Tool`, `TOOL_REGISTRY`, dynamic schemas, and `_resolve_path()` protecting against directory traversal, symlink escapes, and prefix collisions. Tier 1 auto-approved tools (`read_file`, `list_directory`), Tier 2 HitL steering (reject with instructions), and dedicated 27-test suite (`test_tools.py`).
 17. **Full Codebase & Test Suite Modularization:** Decoupled monolithic `main.py` into dedicated modules (`config.py`, `logger.py`, `session.py`, `context.py`, `cli.py`), leaving `main.py` as a lean coordinator. Reorganized test suite into 1-to-1 mirror files inside a dedicated `tests/` package.
+18. **Deterministic File Modification & Visual Diff Gate:** Built atomic `write_file` and surgical `patch_file` with strict uniqueness validation (multi-match ambiguity defense). Integrated colorized `git diff` previews (`diff_utils.py`) into a DRY Tier 2 HitL approval gate in `main.py`. Comprehensive 57-test suite across 7 mirror test modules.
 
-## Current Sprint: Safe File Modification Tools (`feat/write-tools`)
-- **Active Branch:** `master` (Ready to branch `feat/write-tools`)
-- **Objective:** Add safe file writing tools (`write_file`, `patch_file`) with unified diff previews and Tier 2 HitL approval gates.
+## Current Sprint: Architecture Decision Records (`feat/adr-system`)
+- **Active Branch:** `master` (Ready to merge `feat/write-tools` and branch `feat/adr-system`)
+- **Objective:** Establish the `docs/adr/` repository to backfill and track foundational architecture decisions.
 
 ## Active Engineering Goals & Backlog
-1. **File Modification Tools (`write_file`, `edit_file`):** Add safe write capabilities with unified diff previews and Tier 2 HitL approval gates.
+1. **Architecture Decision Records (ADRs):** Establish ADR system in `docs/adr/` and document foundational architectural choices.
 2. **Intent Transparency & Steerability:** Structured `[INTENT]` planning blocks declared before tool execution.
 3. **Automated Live Compaction Pipeline:** Periodic state distillation into context memory to bridge ephemeral Google sessions with persistent disk context.
 4. **Model Orchestrator:** Intelligent router directing prompts to specialized agents (engineer, tutor, reviewer).

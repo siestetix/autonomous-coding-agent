@@ -19,12 +19,13 @@ def generate_unified_diff(path: str, new_content: str) -> str:
     try:
         target = _resolve_path(path)
         if target.exists() and target.is_file():
-            old_lines = target.read_text(encoding="utf-8").splitlines(keepends=True)
+            # Uniformly ensure every line ends with \n to avoid smashed diff lines
+            old_lines = [line + "\n" for line in target.read_text(encoding="utf-8").splitlines()]
             old_file_header = f"a/{path}"
     except Exception:
         pass
 
-    new_lines = [line + ("\n" if not line.endswith("\n") else "") for line in new_content.splitlines()]
+    new_lines = [line + "\n" for line in new_content.splitlines()]
 
     diff = list(
         difflib.unified_diff(
@@ -37,6 +38,30 @@ def generate_unified_diff(path: str, new_content: str) -> str:
     )
 
     return "".join(diff) if diff else "(no changes)"
+
+
+def generate_patch_diff(path: str, search_block: str, replace_block: str) -> str:
+    """Generates a unified diff for a surgical search-and-replace patch."""
+    try:
+        target = _resolve_path(path)
+        if not target.exists() or not target.is_file():
+            return f"--- Error: File '{path}' not found ---"
+
+        content = target.read_text(encoding="utf-8").replace("\r\n", "\n")
+        search = search_block.replace("\r\n", "\n")
+        replace = replace_block.replace("\r\n", "\n")
+
+        count = content.count(search)
+        if count == 0:
+            return f"--- Preview Warning: search_block not found in '{path}' ---"
+        if count > 1:
+            return f"--- Preview Warning: search_block is ambiguous (matches {count} times) ---"
+
+        # 1 = replace at most 1 occurrence (defense-in-depth)
+        patched_content = content.replace(search, replace, 1)
+        return generate_unified_diff(path, patched_content)
+    except Exception as e:
+        return f"--- Error generating diff: {e} ---"
 
 
 def colorize_diff(diff_text: str) -> str:

@@ -1,19 +1,17 @@
 """
 Unit & Security Test Suite for tools.py
 Tests: Path traversal defense, symlink escapes, read_file slicing,
-directory listing filtering, and tool registry metadata.
+directory listing filtering, atomic write_file, and surgical patch_file.
 """
 
 import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
+import subprocess
 
 import tools
-
-from unittest.mock import MagicMock
-import subprocess
 
 
 class TestPathResolutionSecurity(unittest.TestCase):
@@ -76,7 +74,7 @@ class TestPathResolutionSecurity(unittest.TestCase):
         outside_file = Path(self.temp_dir.name).parent / "outside_target.txt"
         outside_file.write_text("sensitive", encoding="utf-8")
         symlink_path = self.workspace_path / "leak_symlink"
-        
+
         try:
             os.symlink(outside_file, symlink_path)
             with self.assertRaises(PermissionError):
@@ -98,7 +96,7 @@ class TestPathResolutionSecurity(unittest.TestCase):
         real_file = self.workspace_path / "original.txt"
         real_file.write_text("hello", encoding="utf-8")
         symlink_file = self.workspace_path / "link.txt"
-        
+
         os.symlink(real_file, symlink_file)
         resolved = tools._resolve_path("link.txt")
         self.assertEqual(resolved, real_file)
@@ -224,13 +222,13 @@ class TestListDirectoryTool(unittest.TestCase):
         """Directory traversal via list_directory is blocked."""
         output = tools.list_directory("../..")
         self.assertIn("Error: Access denied:", output)
-    
+
     def test_list_subdirectory(self):
         """Listing a subfolder displays its specific contents."""
         sub = self.workspace_path / "nested_dir"
         sub.mkdir()
         (sub / "child.txt").write_text("child content", encoding="utf-8")
-        
+
         output = tools.list_directory("nested_dir")
         self.assertIn("--- Directory: nested_dir", output)
         self.assertIn("[FILE] child.txt", output)
@@ -253,7 +251,7 @@ class TestWriteFileTool(unittest.TestCase):
         """Creates a new file with exact content and UTF-8 encoding."""
         result = tools.write_file("new_file.txt", "Hello, World! 🚀")
         self.assertIn("Successfully wrote", result)
-        
+
         target = self.workspace_path / "new_file.txt"
         self.assertTrue(target.exists())
         self.assertEqual(target.read_text(encoding="utf-8"), "Hello, World! 🚀")
@@ -289,12 +287,82 @@ class TestWriteFileTool(unittest.TestCase):
         self.assertIn("is a directory", result)
 
 
+class TestPatchFileTool(unittest.TestCase):
+    """Verifies surgical search-and-replace, uniqueness enforcement, and safety."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.workspace_path = Path(self.temp_dir.name).resolve()
+        self.patch_workspace = patch("tools.WORKSPACE_DIR", self.workspace_path)
+        self.patch_workspace.start()
+
+        # Seed a multi-line test file
+        self.sample = self.workspace_path / "service.py"
+        self.sample.write_text(
+            "def connect():\n"
+            "    timeout = 10\n"
+            "    port = 8080\n"
+            "    return True\n",
+            encoding="utf-8"
+        )
+
+    def tearDown(self):
+        self.patch_workspace.stop()
+        self.temp_dir.cleanup()
+
+    def test_patch_success(self):
+        """Replaces a unique block of lines accurately."""
+        result = tools.patch_file(
+            "service.py",
+            search_block="    timeout = 10\n    port = 8080",
+            replace_block="    timeout = 30\n    port = 9000"
+        )
+        self.assertIn("Successfully patched", result)
+        content = self.sample.read_text(encoding="utf-8")
+        self.assertIn("timeout = 30", content)
+        self.assertIn("port = 9000", content)
+        self.assertNotIn("timeout = 10", content)
+
+    def test_patch_missing_search_block_fails(self):
+        """Fails cleanly when search_block does not exist in the file."""
+        result = tools.patch_file(
+            "service.py",
+            search_block="non_existent_code = True",
+            replace_block="whatever = False"
+        )
+        self.assertIn("Error: search_block not found", result)
+
+    def test_patch_ambiguous_block_fails(self):
+        """Fails when search_block matches multiple times in the file."""
+        dup_file = self.workspace_path / "dup.txt"
+        dup_file.write_text("repeat\nrepeat\nrepeat\n", encoding="utf-8")
+
+        result = tools.patch_file("dup.txt", search_block="repeat", replace_block="changed")
+        self.assertIn("Error: search_block is ambiguous", result)
+        self.assertIn("matches 3 times", result)
+
+    def test_patch_empty_search_block_fails(self):
+        """Empty search_block is immediately rejected."""
+        result = tools.patch_file("service.py", search_block="", replace_block="abc")
+        self.assertIn("Error: search_block cannot be empty.", result)
+
+    def test_patch_missing_file_fails(self):
+        """Patching a non-existent file returns error."""
+        result = tools.patch_file("ghost.py", search_block="a", replace_block="b")
+        self.assertIn("does not exist", result)
+
+    def test_patch_traversal_blocked(self):
+        """Directory traversal in patch_file is blocked."""
+        result = tools.patch_file("../../etc/hosts", search_block="a", replace_block="b")
+        self.assertIn("Error: Access denied:", result)
+
+
 class TestToolRegistryAndSchemas(unittest.TestCase):
     """Verifies metadata, tiers, and Gemini schema formats."""
 
     def test_registry_contains_all_tools(self):
-        """Registry registers read_file, list_directory, and execute_python_code."""
-        expected = {"read_file", "list_directory", "write_file", "execute_python_code"}
+        """Registry registers all required tools."""
+        expected = {"read_file", "list_directory", "write_file", "patch_file", "execute_python_code"}
         self.assertTrue(expected.issubset(set(tools.TOOL_REGISTRY.keys())))
 
     def test_tier_policies(self):
@@ -302,6 +370,7 @@ class TestToolRegistryAndSchemas(unittest.TestCase):
         self.assertFalse(tools.TOOL_REGISTRY["read_file"].requires_approval)
         self.assertFalse(tools.TOOL_REGISTRY["list_directory"].requires_approval)
         self.assertTrue(tools.TOOL_REGISTRY["write_file"].requires_approval)
+        self.assertTrue(tools.TOOL_REGISTRY["patch_file"].requires_approval)
         self.assertTrue(tools.TOOL_REGISTRY["execute_python_code"].requires_approval)
 
     def test_get_tool_schemas_gemini_format(self):
@@ -315,6 +384,7 @@ class TestToolRegistryAndSchemas(unittest.TestCase):
             self.assertIn("name", entry)
             self.assertIn("description", entry)
             self.assertIn("parameters", entry)
+
 
 class TestExecutePythonCode(unittest.TestCase):
     """Verifies gVisor sandbox invocation wrapper and error directives."""
@@ -339,6 +409,7 @@ class TestExecutePythonCode(unittest.TestCase):
         """TimeoutExpired returns clean timeout error."""
         result = tools.execute_python_code("while True: pass")
         self.assertEqual(result, "Error: Execution timed out.")
+
 
 if __name__ == "__main__":
     unittest.main()
