@@ -1,7 +1,40 @@
 """
-cli.py - Command-line interface input handling and draft protection.
-Handles multiline user input (Ctrl+D / END) and non-destructive Ctrl+C interrupts.
+cli.py - Command-line interface input handling, draft protection, and tool preview formatting.
+Handles multiline user input (Ctrl+D / END), non-destructive Ctrl+C interrupts, and HitL visual previews.
 """
+
+from diff_utils import colorize_diff, generate_patch_diff, generate_unified_diff
+
+
+def format_tool_preview(tool_name: str, tool_args: dict) -> tuple[str | None, str | None]:
+    """Generates a formatted (title, body) preview for approval-gated tools."""
+    match tool_name:
+        case "execute_python_code":
+            title = "[PROPOSED CODE FOR SANDBOX EXECUTION]"
+            lines = tool_args.get("code", "").splitlines()
+            body = "\n".join(f"{i:3d} | {line}" for i, line in enumerate(lines, 1))
+            return title, body
+
+        case "write_file":
+            target_path = tool_args.get("path", "")
+            title = f"[PROPOSED FILE MODIFICATION]: {target_path}"
+            raw_diff = generate_unified_diff(target_path, tool_args.get("content", ""))
+            body = colorize_diff(raw_diff)
+            return title, body
+
+        case "patch_file":
+            target_path = tool_args.get("path", "")
+            title = f"[PROPOSED PATCH MODIFICATION]: {target_path}"
+            raw_diff = generate_patch_diff(
+                target_path,
+                tool_args.get("search_block", ""),
+                tool_args.get("replace_block", "")
+            )
+            body = colorize_diff(raw_diff)
+            return title, body
+
+        case _:
+            return None, None
 
 
 def get_user_input() -> str:

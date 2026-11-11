@@ -5,8 +5,7 @@ from tools import TOOL_REGISTRY, get_tool_schemas
 from logger import log_interaction
 from session import generate_summary, save_session, select_session
 from context import load_context
-from cli import get_user_input
-from diff_utils import colorize_diff, generate_patch_diff, generate_unified_diff
+from cli import format_tool_preview, get_user_input
 
 if __name__ == "__main__":
     client = genai.Client()
@@ -75,32 +74,8 @@ if __name__ == "__main__":
                         if not tool:
                             result = f"Error: Unrecognized tool '{step.name}'."
                         elif tool.requires_approval:
-                            # 1. Prepare preview title and body
-                            title = None
-                            body = None
-
-                            if step.name == "execute_python_code":
-                                title = "[PROPOSED CODE FOR SANDBOX EXECUTION]"
-                                lines = tool_args.get("code", "").splitlines()
-                                body = "\n".join(f"{i:3d} | {line}" for i, line in enumerate(lines, 1))
-
-                            elif step.name == "write_file":
-                                target_path = tool_args.get("path", "")
-                                title = f"[PROPOSED FILE MODIFICATION]: {target_path}"
-                                raw_diff = generate_unified_diff(target_path, tool_args.get("content", ""))
-                                body = colorize_diff(raw_diff)
-
-                            elif step.name == "patch_file":
-                                target_path = tool_args.get("path", "")
-                                title = f"[PROPOSED PATCH MODIFICATION]: {target_path}"
-                                raw_diff = generate_patch_diff(
-                                    target_path,
-                                    tool_args.get("search_block", ""),
-                                    tool_args.get("replace_block", "")
-                                )
-                                body = colorize_diff(raw_diff)
-
-                            # 2. Render the visual box (written once!)
+                            # 1. Format and render visual preview (delegated to cli.py)
+                            title, body = format_tool_preview(step.name, tool_args)
                             if title and body:
                                 print(f"\n{'=' * 50}\n{title}\n{'-' * 50}\n{body}\n{'-' * 50}")
                             else:
