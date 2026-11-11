@@ -42,6 +42,9 @@ def generate_unified_diff(path: str, new_content: str) -> str:
 
 def generate_patch_diff(path: str, search_block: str, replace_block: str) -> str:
     """Generates a unified diff for a surgical search-and-replace patch."""
+    if not search_block:
+        return "--- Error: search_block cannot be empty ---"
+
     try:
         target = _resolve_path(path)
         if not target.exists() or not target.is_file():

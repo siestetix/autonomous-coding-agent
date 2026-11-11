@@ -76,34 +76,46 @@ if __name__ == "__main__":
                         elif tool.requires_approval:
                             # 1. Format and render visual preview (delegated to cli.py)
                             title, body = format_tool_preview(step.name, tool_args)
-                            if title and body:
-                                print(f"\n{'=' * 50}\n{title}\n{'-' * 50}\n{body}\n{'-' * 50}")
-                            else:
-                                print(f"\n[APPROVAL REQUIRED] Tool: {step.name}")
-                                print(f"Arguments: {tool_args}")
 
-                            # 3. Universal approval & feedback prompt
-                            prompt_msg = f"Approve execution of {step.name}? [y = approve, n = reject, or type instructions]: "
-                            user_decision = input(prompt_msg).strip()
-
-                            # 4. Decision handling
-                            if user_decision.lower() in ["y", "yes"]:
-                                result = tool.handler(**tool_args)
-                            elif user_decision.lower() in ["n", "no", ""]:
-                                print(f"[EXECUTION REJECTED BY USER]: {step.name}")
+                            # Early-abort guard: If preview generation detects an invalid patch,
+                            # auto-reject without prompting the user for an action that is guaranteed to fail!
+                            if body and (body.startswith("--- Error:") or body.startswith("--- Preview Warning:")):
+                                clean_error = body.strip("- \n")
+                                print(f"\n{'=' * 50}\n[PREVIEW VALIDATION FAILED]: {step.name}\n{'-' * 50}\n{body}\n{'-' * 50}")
                                 result = (
-                                    f"Execution rejected by user. "
-                                    f"SYSTEM DIRECTIVE: The user declined running {step.name}. "
-                                    "Acknowledge this, ask how to proceed, or suggest an alternative approach."
+                                    f"Execution rejected automatically: {clean_error}. "
+                                    "SYSTEM DIRECTIVE: The proposed patch is invalid and cannot be applied to the current file. "
+                                    "Inspect the file using read_file to verify exact lines, whitespace, and indentation, then call the tool again."
                                 )
                             else:
-                                feedback = user_decision
-                                print(f"\n[REJECTED WITH INSTRUCTIONS]: {feedback}")
-                                result = (
-                                    f"Execution rejected by user with instructions: '{feedback}'. "
-                                    f"SYSTEM DIRECTIVE: Do not run the rejected {step.name}. Revise your approach "
-                                    "strictly following the user's instructions above and call the tool again."
-                                )
+                                if title and body:
+                                    print(f"\n{'=' * 50}\n{title}\n{'-' * 50}\n{body}\n{'-' * 50}")
+                                else:
+                                    print(f"\n[APPROVAL REQUIRED] Tool: {step.name}")
+                                    print(f"Arguments: {tool_args}")
+
+                                # 2. Universal approval & feedback prompt
+                                prompt_msg = f"Approve execution of {step.name}? [y = approve, n = reject, or type instructions]: "
+                                user_decision = input(prompt_msg).strip()
+
+                                # 3. Decision handling
+                                if user_decision.lower() in ["y", "yes"]:
+                                    result = tool.handler(**tool_args)
+                                elif user_decision.lower() in ["n", "no", ""]:
+                                    print(f"[EXECUTION REJECTED BY USER]: {step.name}")
+                                    result = (
+                                        f"Execution rejected by user. "
+                                        f"SYSTEM DIRECTIVE: The user declined running {step.name}. "
+                                        "Acknowledge this, ask how to proceed, or suggest an alternative approach."
+                                    )
+                                else:
+                                    feedback = user_decision
+                                    print(f"\n[REJECTED WITH INSTRUCTIONS]: {feedback}")
+                                    result = (
+                                        f"Execution rejected by user with instructions: '{feedback}'. "
+                                        f"SYSTEM DIRECTIVE: Do not run the rejected {step.name}. Revise your approach "
+                                        "strictly following the user's instructions above and call the tool again."
+                                    )
                         else:
                             # Tier 1: Auto-approved tools (read_file, list_directory)
                             print(f"[AUTO-EXECUTE] Running {step.name}({tool_args})...")

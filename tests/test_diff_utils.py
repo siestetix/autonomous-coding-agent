@@ -64,6 +64,11 @@ class TestDiffUtils(unittest.TestCase):
         # Cyan code for hunk headers
         self.assertIn("\033[36m@@ -1 +1 @@\033[0m", colored)
 
+    def test_generate_patch_diff_empty_search_block_fails(self):
+        """Empty search_block returns error marker."""
+        diff = diff_utils.generate_patch_diff("some_file.py", "", "replacement")
+        self.assertIn("search_block cannot be empty", diff)
+
 
 if __name__ == "__main__":
     unittest.main()

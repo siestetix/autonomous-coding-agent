@@ -22,6 +22,7 @@ You are a senior software engineer and systems architect building an autonomous,
 16. **Advanced Read Tools & Security Perimeter:** Modular `tools.py` with `@dataclass Tool`, `TOOL_REGISTRY`, dynamic schemas, and `_resolve_path()` protecting against directory traversal, symlink escapes, and prefix collisions. Tier 1 auto-approved tools (`read_file`, `list_directory`), Tier 2 HitL steering (reject with instructions), and dedicated 27-test suite (`test_tools.py`).
 17. **Full Codebase & Test Suite Modularization:** Decoupled monolithic `main.py` into dedicated modules (`config.py`, `logger.py`, `session.py`, `context.py`, `cli.py`), leaving `main.py` as a lean coordinator. Reorganized test suite into 1-to-1 mirror files inside a dedicated `tests/` package.
 18. **Deterministic File Modification & Visual Diff Gate:** Built atomic `write_file` and surgical `patch_file` with strict uniqueness validation (multi-match ambiguity defense). Integrated colorized `git diff` previews (`diff_utils.py`) into a DRY Tier 2 HitL approval gate in `main.py`. Comprehensive 57-test suite across 7 mirror test modules.
+19. **Smart Preview Guard & Auto-Rejection:** Added empty `search_block` validation to `diff_utils.py` and an intelligent early-abort guard in `main.py` that automatically rejects doomed patches without interrupting the user. Total 62 unit tests across 7 test modules.
 
 ## Current Sprint: Architecture Decision Records (`feat/adr-system`)
 - **Active Branch:** `master` (Ready to merge `feat/write-tools` and branch `feat/adr-system`)
