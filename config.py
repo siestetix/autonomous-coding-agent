@@ -1,8 +1,11 @@
 """
 config.py - Centralized configuration and path management.
-Single source of truth for filesystem locations and environment constants.
+Single source of truth for filesystem locations, environment constants,
+and secure credential resolution via Linux secret-tool / OS keyring.
 """
 
+import os
+import subprocess
 from pathlib import Path
 
 # Base directory: The folder containing this repository
@@ -15,3 +18,51 @@ WORKSPACE_DIR = BASE_DIR
 SESSIONS_FILE = BASE_DIR / "sessions.json"
 LOG_FILE = BASE_DIR / "agent.log"
 CONTEXT_DIR = BASE_DIR / "context"
+
+
+def _lookup_keyring() -> str | None:
+    """Queries the Linux Secret Service (secret-tool) for gemini_api token."""
+    cmd = ["secret-tool", "lookup", "token", "gemini_api"]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=3)
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    except FileNotFoundError:
+        # Fallback for Flatpak container environments
+        try:
+            res = subprocess.run(["flatpak-spawn", "--host"] + cmd, capture_output=True, text=True, timeout=3)
+            if res.returncode == 0 and res.stdout.strip():
+                return res.stdout.strip()
+        except Exception:
+            pass
+    except Exception:
+        pass
+    return None
+
+
+def _read_env_file() -> str | None:
+    """Parses local .env file fallback if present."""
+    env_file = BASE_DIR / ".env"
+    if not env_file.exists():
+        return None
+    try:
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, _, v = line.partition("=")
+                if k.strip() == "GEMINI_API_KEY" and v.strip():
+                    return v.strip().strip("'\"")
+    except Exception:
+        pass
+    return None
+
+
+def _resolve_gemini_api_key():
+    """Resolves GEMINI_API_KEY using short-circuit fallback chain."""
+    api_key = os.getenv("GEMINI_API_KEY") or _lookup_keyring() or _read_env_file()
+    if api_key:
+        os.environ["GEMINI_API_KEY"] = api_key
+
+
+# Auto-resolve API key when config is imported
+_resolve_gemini_api_key()
