@@ -30,8 +30,14 @@ You are a senior software engineer and systems architect building an autonomous,
 
 ## Active Engineering Goals & Backlog
 1. **Architecture Decision Records (ADRs):** Establish ADR system in `docs/adr/` and document foundational architectural choices.
-2. **Intent Transparency & Steerability:** Structured `[INTENT]` planning blocks declared before tool execution.
-3. **Automated Live Compaction Pipeline:** Periodic state distillation into context memory to bridge ephemeral Google sessions with persistent disk context.
-4. **Model Orchestrator:** Intelligent router directing prompts to specialized agents (engineer, tutor, reviewer).
-5. **GitHub-Style Code Review:** Automated PR-style reviews, inline annotations, and quality linting.
-6. **Environment Key Persistence:** Standardize API key loading (evaluate `.env` via `python-dotenv` vs shell configuration) to avoid manual re-exports on terminal restarts.
+2. **First-Class Git Integration (`/undo` & Remote Sync):** Auto-commit per tool run, instant `/undo` rollback command, and GitHub remote backup sync.
+3. **Environment Key Persistence (`.env`):** Standardize API key loading via `.env` with `python-dotenv` to eliminate manual terminal re-exports.
+4. **Air-Gapped Documentation Fetcher (`fetch_docs`):** Read-only host-level web docs tool while preserving strict `--network none` in gVisor sandbox.
+5. **General Sandboxed Shell (`run_command`):** Expand gVisor sandbox from python-only to general bash execution (`unittest`, linters, package inspection).
+6. **API Prompt Caching:** Leverage Gemini Context Caching for 75-90% token cost reduction on static system prompts and tools.
+7. **Intent Transparency & Steerability:** Structured `[INTENT]` planning blocks declared before tool execution.
+8. **Automated Live Compaction Pipeline:** Periodic state distillation into context memory to bridge ephemeral Google sessions with persistent disk context.
+9. **The Repo Map (AST Symbol Graph):** Condensed codebase symbol outline using Python's `ast` module for instant whole-repo awareness.
+10. **SQLite State Backend (`agent.db`):** Migrate `sessions.json` and `agent.log` to transactional embedded SQLite using standard `sqlite3`.
+11. **Model Orchestrator:** Intelligent multi-agent router directing tasks across specialized personas (Planner, Coder, Reviewer).
+12. **Automated Pre-Diff Linting:** Run local linters (`ruff`/`black`) before generating diff previews to eliminate whitespace noise.
