@@ -23,21 +23,21 @@ You are a senior software engineer and systems architect building an autonomous,
 17. **Full Codebase & Test Suite Modularization:** Decoupled monolithic `main.py` into dedicated modules (`config.py`, `logger.py`, `session.py`, `context.py`, `cli.py`), leaving `main.py` as a lean coordinator. Reorganized test suite into 1-to-1 mirror files inside a dedicated `tests/` package.
 18. **Deterministic File Modification & Visual Diff Gate:** Built atomic `write_file` and surgical `patch_file` with strict uniqueness validation (multi-match ambiguity defense). Integrated colorized `git diff` previews (`diff_utils.py`) into a DRY Tier 2 HitL approval gate in `main.py`. Comprehensive 57-test suite across 7 mirror test modules.
 19. **Smart Preview Guard & Auto-Rejection:** Added empty `search_block` validation to `diff_utils.py` and an intelligent early-abort guard in `main.py` that automatically rejects doomed patches without interrupting the user. Total 62 unit tests across 7 test modules.
+20. **Secure Credential Resolution:** Integrated automatic Linux FreeDesktop Secret Service (`secret-tool`) lookup and `.env` fallback in `config.py` using short-circuit fallback chains. Total 66 unit tests.
+21. **Architecture Decision Records (ADRs):** Established standard repository in `docs/adr/` with `template.md` and 8 foundational records documenting gVisor isolation, session recovery, quality gates, path perimeter, tiered permissions, DAG modularity, atomic/surgical modifications, and Linux keyring resolution.
 
-## Current Sprint: Architecture Decision Records (`feat/adr-system`)
-- **Active Branch:** `master` (Ready to merge `feat/write-tools` and branch `feat/adr-system`)
-- **Objective:** Establish the `docs/adr/` repository to backfill and track foundational architecture decisions.
+## Current Sprint: First-Class Git Integration (`feat/git-integration`)
+- **Active Branch:** `master` (Ready to merge `feat/adr-system` and branch `feat/git-integration`)
+- **Objective:** Auto-commit per tool run, instant `/undo` rollback command, and GitHub remote backup sync.
 
 ## Active Engineering Goals & Backlog
-1. **Architecture Decision Records (ADRs):** Establish ADR system in `docs/adr/` and document foundational architectural choices.
-2. **First-Class Git Integration (`/undo` & Remote Sync):** Auto-commit per tool run, instant `/undo` rollback command, and GitHub remote backup sync.
-3. **Environment Key Persistence (`.env`):** Standardize API key loading via `.env` with `python-dotenv` to eliminate manual terminal re-exports.
-4. **Air-Gapped Documentation Fetcher (`fetch_docs`):** Read-only host-level web docs tool while preserving strict `--network none` in gVisor sandbox.
-5. **General Sandboxed Shell (`run_command`):** Expand gVisor sandbox from python-only to general bash execution (`unittest`, linters, package inspection).
-6. **API Prompt Caching:** Leverage Gemini Context Caching for 75-90% token cost reduction on static system prompts and tools.
-7. **Intent Transparency & Steerability:** Structured `[INTENT]` planning blocks declared before tool execution.
-8. **Automated Live Compaction Pipeline:** Periodic state distillation into context memory to bridge ephemeral Google sessions with persistent disk context.
-9. **The Repo Map (AST Symbol Graph):** Condensed codebase symbol outline using Python's `ast` module for instant whole-repo awareness.
-10. **SQLite State Backend (`agent.db`):** Migrate `sessions.json` and `agent.log` to transactional embedded SQLite using standard `sqlite3`.
-11. **Model Orchestrator:** Intelligent multi-agent router directing tasks across specialized personas (Planner, Coder, Reviewer).
-12. **Automated Pre-Diff Linting:** Run local linters (`ruff`/`black`) before generating diff previews to eliminate whitespace noise.
+1. **First-Class Git Integration (`/undo` & Remote Sync):** Auto-commit per tool run, instant `/undo` rollback command, and GitHub remote backup sync.
+2. **Air-Gapped Documentation Fetcher (`fetch_docs`):** Read-only host-level web docs tool while preserving strict `--network none` in gVisor sandbox.
+3. **General Sandboxed Shell (`run_command`):** Expand gVisor sandbox from python-only to general bash execution (`unittest`, linters, package inspection).
+4. **API Prompt Caching:** Leverage Gemini Context Caching for 75-90% token cost reduction on static system prompts and tools.
+5. **Intent Transparency & Steerability:** Structured `[INTENT]` planning blocks declared before tool execution.
+6. **Automated Live Compaction Pipeline:** Periodic state distillation into context memory to bridge ephemeral Google sessions with persistent disk context.
+7. **The Repo Map (AST Symbol Graph):** Condensed codebase symbol outline using Python's `ast` module for instant whole-repo awareness.
+8. **SQLite State Backend (`agent.db`):** Migrate `sessions.json` and `agent.log` to transactional embedded SQLite using standard `sqlite3`.
+9. **Model Orchestrator:** Intelligent multi-agent router directing tasks across specialized personas (Planner, Coder, Reviewer).
+10. **Automated Pre-Diff Linting:** Run local linters (`ruff`/`black`) before generating diff previews to eliminate whitespace noise.
