@@ -7,9 +7,9 @@ from config import CONTEXT_DIR
 
 
 def load_context(role: str = "engineer") -> str:
-    """Loads shared guidelines and role-specific context into system instructions."""
+    """Loads shared guidelines, role context, and shared project memory into system instructions."""
     parts = []
-    for filename in ["shared.md", f"{role}.md"]:
+    for filename in ["shared.md", f"{role}.md", "project_memory.md"]:
         path = CONTEXT_DIR / filename
         try:
             content = path.read_text(encoding="utf-8").strip()
