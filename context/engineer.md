@@ -41,3 +41,4 @@ You are a senior software engineer and systems architect building an autonomous,
 8. **SQLite State Backend (`agent.db`):** Migrate `sessions.json` and `agent.log` to transactional embedded SQLite using standard `sqlite3`.
 9. **Model Orchestrator:** Intelligent multi-agent router directing tasks across specialized personas (Planner, Coder, Reviewer).
 10. **Automated Pre-Diff Linting:** Run local linters (`ruff`/`black`) before generating diff previews to eliminate whitespace noise.
+11. **Harden Preview Guard against Doomed Patches:** Fix the gap where `diff_utils.generate_diff()` warns `search_block not found` but `main.py` still surfaces an empty diff approval prompt to the operator. Ensure it aborts internally and returns an error immediately to the agent.

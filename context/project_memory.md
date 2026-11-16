@@ -15,7 +15,7 @@ Building a secure, autonomous, terminal-native AI coding agent capable of safe f
 - **Session Persistence:** `sessions.json` stores conversation pointers, creation timestamps, role tags, and 140-char summaries.
 - **Self-Healing Recovery:** `main.py` catches Google's ~25-turn HTTP 400 ancestor depth wall and 404 timeouts, seamlessly re-bootstrapping fresh root turns without session data loss.
 - **Quality Gate:** 66 unit tests passing across 7 mirror modules in `tests/`, enforced by tracked `.githooks/pre-commit`.
-- **Governance:** 8 Architecture Decision Records versioned in `docs/adr/`.
+- **Governance:** Architecture Decision Records versioned in `docs/adr/`.
 
 ### 4. Active Objective & Sprint
 - **Current Sprint:** Automated Live Compaction & Shared Project Memory (`feat/context-compaction`).
@@ -24,4 +24,6 @@ Building a secure, autonomous, terminal-native AI coding agent capable of safe f
 ### 5. Environment Quirks & Operational Gotchas
 - **Host Podman Bridging:** VSCodium runs in Flatpak, so container execution bridges to host Podman via `flatpak-spawn --host`. (Linux `secret-tool` works natively).
 - **Trailing Newlines in Diffs:** Files lacking trailing newlines require line-ending normalization in `diff_utils` to avoid merged diff lines.
-- **Preview Auto-Abort:** `main.py` automatically rejects doomed patches (e.g. search block not found) before prompting the operator.
+- **The 10-Line Patch Rule:** Keep `search_block` small and surgical (~5–10 lines) anchored on unique local tokens; decompose multi-section edits into sequential patches.
+- **Strict Patch-First Policy:** Always patch existing files; `write_file` is reserved strictly for creating new files.
+- **Strict Schema Grounding:** Adhere strictly to declared tool definitions in `tools.py`; never hallucinate parameters from external conventions.
