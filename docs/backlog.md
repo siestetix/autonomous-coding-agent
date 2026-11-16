@@ -17,3 +17,5 @@ This document maintains the prioritized backlog of future platform features, arc
 9. **Model Orchestrator:** Intelligent multi-agent router directing tasks across specialized personas (Planner, Coder, Reviewer).
 10. **Automated Pre-Diff Linting:** Run local linters (`ruff`/`black`) before generating diff previews to eliminate whitespace noise.
 11. **Harden Preview Guard against Doomed Patches:** Fix the gap where `diff_utils.generate_diff()` warns `search_block not found` but `main.py` still surfaces an empty diff approval prompt to the operator. Ensure it aborts internally and returns an error immediately to the agent.
+12. **Investigate `sessions.json` Exit Anomaly:** Fix bug during session shutdown where an active session ID is cleared and causes duplicate session record creation in `sessions.json`.
+13. **Hard Token Conservation Guardrails (`tools.py`):** Block `read_file` from re-reading prompt-injected context files (`project_memory.md`, persona, `scratchpad.md`), block raw log dumps (`agent.log`, git logs), and enforce a 100-line maximum read window.

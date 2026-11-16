@@ -29,3 +29,4 @@ Building a secure, autonomous, terminal-native AI coding agent capable of safe f
 - **Strict Patch-First Policy:** Always patch existing files; `write_file` is reserved strictly for creating new files.
 - **Strict Schema Grounding:** Adhere strictly to declared tool definitions in `tools.py`; never hallucinate parameters from external conventions.
 - **Target Workspace Resolution:** Run `AGENT_WORKSPACE=/path/to/project python main.py` to target an external codebase; the agent mounts that project and binds to its `./context/` memory.
+- **Context Economy & Zero-Redundancy Reads:** Never re-read files already injected into system prompt (`project_memory.md`, persona markdowns, `scratchpad.md`, `shared.md`). Trust in-memory prompt context on startup. Never read raw log files (`agent.log`, `.git/`) unless explicitly requested.
