@@ -24,6 +24,19 @@ class TestConfigPathConstants(unittest.TestCase):
         self.assertIsInstance(config.SESSIONS_FILE, Path)
         self.assertIsInstance(config.LOG_FILE, Path)
         self.assertIsInstance(config.CONTEXT_DIR, Path)
+        self.assertIsInstance(config.JOURNAL_DIR, Path)
+
+    def test_workspace_get_and_set(self):
+        """Verifies dynamic workspace resolution and path updates."""
+        original = config.get_workspace_dir()
+        self.addCleanup(config.set_workspace_dir, original)
+
+        custom_path = Path("/tmp/custom_project")
+        updated = config.set_workspace_dir(custom_path)
+        self.assertEqual(updated, custom_path.resolve())
+        self.assertEqual(config.WORKSPACE_DIR, custom_path.resolve())
+        self.assertEqual(config.CONTEXT_DIR, custom_path.resolve() / "context")
+        self.assertEqual(config.JOURNAL_DIR, custom_path.resolve() / "context" / "journal")
 
 
 class TestKeyringAndEnvResolution(unittest.TestCase):

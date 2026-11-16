@@ -11,13 +11,28 @@ from pathlib import Path
 # Base directory: The folder containing this repository
 BASE_DIR = Path(__file__).resolve().parent
 
-# Workspace directory: Where the agent reads, writes, and executes code
-WORKSPACE_DIR = BASE_DIR
+# Workspace directory: Target project workspace (defaults to BASE_DIR, overridable via AGENT_WORKSPACE)
+WORKSPACE_DIR = Path(os.getenv("AGENT_WORKSPACE", BASE_DIR)).resolve()
 
 # Persistent file locations
 SESSIONS_FILE = BASE_DIR / "sessions.json"
 LOG_FILE = BASE_DIR / "agent.log"
-CONTEXT_DIR = BASE_DIR / "context"
+CONTEXT_DIR = WORKSPACE_DIR / "context"
+JOURNAL_DIR = CONTEXT_DIR / "journal"
+
+
+def get_workspace_dir() -> Path:
+    """Returns the active workspace directory."""
+    return WORKSPACE_DIR
+
+
+def set_workspace_dir(path: Path | str) -> Path:
+    """Dynamically updates the workspace and derived context/journal directories."""
+    global WORKSPACE_DIR, CONTEXT_DIR, JOURNAL_DIR
+    WORKSPACE_DIR = Path(path).resolve()
+    CONTEXT_DIR = WORKSPACE_DIR / "context"
+    JOURNAL_DIR = CONTEXT_DIR / "journal"
+    return WORKSPACE_DIR
 
 
 def _lookup_keyring() -> str | None:

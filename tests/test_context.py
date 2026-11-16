@@ -42,6 +42,19 @@ class TestContextLoader(unittest.TestCase):
         self.assertIn("SHARED RULES: UTF-8 ✔", tutor_context)
         self.assertIn("TUTOR INSTRUCTIONS: 🐍", tutor_context)
 
+    def test_load_context_with_scratchpad(self):
+        """load_context should load scratchpad.md when present and ignore when absent."""
+        # Absent scratchpad should not fail
+        initial = context.load_context("engineer")
+        self.assertEqual(initial, "")
+
+        # Add scratchpad
+        scratchpad_path = self.context_dir / "scratchpad.md"
+        scratchpad_path.write_text("ACTIVE SCRATCHPAD: In-flight task", encoding="utf-8")
+
+        with_scratchpad = context.load_context("engineer")
+        self.assertIn("ACTIVE SCRATCHPAD: In-flight task", with_scratchpad)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,12 +14,13 @@ Building a secure, autonomous, terminal-native AI coding agent capable of safe f
 - **Modules (DAG Architecture):** `main.py` (coordinator), `tools.py` (tool registry), `config.py` (paths/credentials), `logger.py` (audit), `session.py` (lifecycle/persistence), `context.py` (prompts), `cli.py` (input/previews), `diff_utils.py` (diff engine).
 - **Session Persistence:** `sessions.json` stores conversation pointers, creation timestamps, role tags, and 140-char summaries.
 - **Self-Healing Recovery:** `main.py` catches Google's ~25-turn HTTP 400 ancestor depth wall and 404 timeouts, seamlessly re-bootstrapping fresh root turns without session data loss.
-- **Quality Gate:** 66 unit tests passing across 7 mirror modules in `tests/`, enforced by tracked `.githooks/pre-commit`.
+- **Quality Gate:** Comprehensive mirror unit test suite across 7 modules in `tests/`, enforced by tracked `.githooks/pre-commit`.
 - **Governance:** Architecture Decision Records versioned in `docs/adr/`.
+- **Workspace Architecture:** Decoupled CLI engine from target projects (ADR-0009). Supports dynamic workspace resolution via `AGENT_WORKSPACE` and `config.set_workspace_dir()`, binding to `./context/` contracts. Defaults to `.` for self-hosting.
 
 ### 4. Active Objective & Sprint
-- **Current Sprint:** Automated Live Compaction & Shared Project Memory (`feat/context-compaction`).
-- **Immediate Goal:** Establishing the Shared Project Memory blackboard to eliminate context bloat, slash API billing, and enable multi-agent collaboration.
+- **Current Sprint:** Automated Live Compaction Pipeline (`feat/context-compaction`).
+- **Immediate Goal:** ADR-0009 implemented. Next: specify and build the automated turn compaction engine and distillation pipeline (ADR-0010).
 
 ### 5. Environment Quirks & Operational Gotchas
 - **Host Podman Bridging:** VSCodium runs in Flatpak, so container execution bridges to host Podman via `flatpak-spawn --host`. (Linux `secret-tool` works natively).
@@ -27,3 +28,4 @@ Building a secure, autonomous, terminal-native AI coding agent capable of safe f
 - **The 10-Line Patch Rule:** Keep `search_block` small and surgical (~5–10 lines) anchored on unique local tokens; decompose multi-section edits into sequential patches.
 - **Strict Patch-First Policy:** Always patch existing files; `write_file` is reserved strictly for creating new files.
 - **Strict Schema Grounding:** Adhere strictly to declared tool definitions in `tools.py`; never hallucinate parameters from external conventions.
+- **Target Workspace Resolution:** Run `AGENT_WORKSPACE=/path/to/project python main.py` to target an external codebase; the agent mounts that project and binds to its `./context/` memory.
