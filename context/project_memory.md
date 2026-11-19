@@ -20,8 +20,13 @@ Building a local, secure, stateful, and autonomous multi-persona AI coding agent
 - **Workspace Architecture:** Decoupled CLI engine from target projects (ADR-0009). Supports dynamic workspace resolution via `AGENT_WORKSPACE` and `config.set_workspace_dir()`, binding to `./context/` contracts. Defaults to `.` for self-hosting.
 
 ### 4. Active Objective & Sprint
-- **Current Sprint:** Token Guardrails & Dynamic Two-Tier Access Control (`feat/token-guardrails`).
-- **Immediate Goal:** Dynamic Tier 2 approval for context/logs/journals implemented. Next: read slice clamping (100-line cap) and the INTENT feature.
+- **Sprint:** Token Guardrails & Context Conservation
+- **Branch:** `feat/token-guardrails`
+- **Deliverables:**
+  - Guardrails on file reading tools to prevent context flooding and unbudgeted consumption.
+  - Repetitive tool execution circuit breaker.
+  - Graceful session exit bug fix.
+*(Technical implementation details, checklists, and live handoff state reside in `context/scratchpad.md`)*
 
 ### 5. Environment Quirks & Operational Gotchas
 - **Host Podman Bridging:** VSCodium runs in Flatpak, so container execution bridges to host Podman via `flatpak-spawn --host`. (Linux `secret-tool` works natively).

@@ -7,6 +7,8 @@ from pathlib import Path
 from config import WORKSPACE_DIR
 from context import get_blocked_context_files
 
+MAX_READ_LINES: int = 100
+
 def _resolve_path(path: str) -> Path:
     """Internal helper: Resolves any relative or absolute path against WORKSPACE_DIR.
 
@@ -104,12 +106,25 @@ def read_file(path: str, start_line: int = 1, end_line: int | None = None) -> st
     # Calculate line slice (1-indexed)
     total_lines = len(lines)
     start = max(1, start_line)
-    end = total_lines if end_line is None else min(total_lines, end_line)
 
     if start > total_lines:
         return f"Error: start_line ({start}) exceeds total lines ({total_lines})."
 
-    output_lines = [f"--- File: {path} (Lines {start}-{end} of {total_lines}) ---"]
+    requested_end = total_lines if end_line is None else min(total_lines, end_line)
+
+    is_truncated = False
+    if requested_end - start + 1 > MAX_READ_LINES:
+        end = start + MAX_READ_LINES - 1
+        is_truncated = True
+    else:
+        end = requested_end
+
+    header = f"--- File: {path} (Lines {start}-{end} of {total_lines})"
+    if is_truncated:
+        header += f" [Truncated: {MAX_READ_LINES} line limit]"
+    header += " ---"
+
+    output_lines = [header]
     for i in range(start, end + 1):
         # Format line with 4-digit line numbers: '   1 | print("hello")'
         output_lines.append(f"{i:4d} | {lines[i - 1].rstrip()}")
@@ -282,13 +297,13 @@ def execute_python_code(code: str) -> str:
 
 read_file_schema = {
     "name": "read_file",
-    "description": "Reads contents of a file within the workspace. Returns line-numbered text.",
+    "description": "Reads contents of a file within the workspace. Returns line-numbered text (max 100 lines per call, auto-truncated if exceeded).",
     "parameters": {
         "type": "object",
         "properties": {
             "path": {"type": "string", "description": "Relative path to the file."},
             "start_line": {"type": "integer", "description": "1-indexed starting line number (default: 1)."},
-            "end_line": {"type": "integer", "description": "Ending line number (inclusive). Omit to read to the end."}
+            "end_line": {"type": "integer", "description": "Ending line number (inclusive). Capped at 100 lines from start_line."}
         },
         "required": ["path"]
     }

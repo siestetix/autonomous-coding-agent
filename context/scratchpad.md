@@ -1,18 +1,18 @@
 # Active Working Scratchpad
 
-## Current Sprint: Token Guardrails & Context Conservation
-- **Status:** Phase 1 Complete (Dynamic HitL approval for context files, logs, and journals implemented and verified).
-- **Context:** Previous session hit 112k tokens due to unconstrained `read_file` chaining on context files and raw logs.
+## Current Sprint State
+- **Branch**: `feat/token-guardrails`
+- [x] Dynamic Tier 2 approval for context markdowns, logs, journals, and git internals.
+- [x] Maximum read slice limit (100 lines) with auto-capping on `read_file`.
+- [ ] Mandatory `intent` parameter and repetitive-call circuit breaker.
+- [ ] Session exit bug investigation in `session.py`.
 
-### Priority 1: Hard Token Guardrails (`tools.py`)
-- [x] Require Tier 2 human approval for reading system context markdowns (`context/*.md`), logs (`*.log`), historical journals (`context/journal/`), and `.git/`.
-- [ ] Enforce a maximum read slice limit of 100 lines per call on `read_file`.
-- [ ] Implement the INTENT feature (mandatory intent parameter / loop circuit breaker).
+## Technical Working Notes
+- Auto-capping chosen over hard error on `read_file` to eliminate wasted LLM round-trips while strictly bounding context consumption.
+- Dynamic Tier 2 approval (`_read_file_requires_approval`) gates context files, raw logs, journals, and `.git/` while keeping regular source code and docs auto-approved.
 
-### Priority 2: Session Exit Bug Investigation (`session.py`)
-- Reproduce empty `id: ""` and duplicate prepended session record on shutdown (Backlog Item #12).
-
-### Invariant Rules
-- Keep reads surgical (<100 lines).
-- Never read raw logs or historical journals unless explicitly approved.
-- Trust in-memory prompt context on startup; avoid speculative reads of prompt markdowns, reserving reads for surgical patch preparation under Tier 2 approval.
+## Immediate Next Step
+- Implement the INTENT feature:
+  - Add mandatory `intent: str` parameter to tool schemas (`read_file`, `write_file`, `patch_file`, `execute_python_code`).
+  - Add repetitive-intent loop detection in the agent execution loop (`main.py`).
+  - Add unit test coverage in `tests/test_tools.py`.

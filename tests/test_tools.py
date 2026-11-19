@@ -172,6 +172,54 @@ class TestReadFileTool(unittest.TestCase):
         self.assertIn("   8 | Line 8", output)
         self.assertIn("  10 | Line 10", output)
 
+    def test_read_file_max_slice_truncation_without_end_line(self):
+        """Files exceeding MAX_READ_LINES are capped to 100 lines when end_line is omitted."""
+        big_file = self.workspace_path / "big_file.txt"
+        big_file.write_text("\n".join(f"Row {i}" for i in range(1, 251)), encoding="utf-8")
+
+        output = tools.read_file("big_file.txt")
+        self.assertIn("--- File: big_file.txt (Lines 1-100 of 250) [Truncated: 100 line limit] ---", output)
+        self.assertIn("   1 | Row 1", output)
+        self.assertIn(" 100 | Row 100", output)
+        self.assertNotIn(" 101 | Row 101", output)
+
+    def test_read_file_max_slice_truncation_with_large_range(self):
+        """Explicit ranges exceeding MAX_READ_LINES are clamped to 100 lines."""
+        big_file = self.workspace_path / "big_file.txt"
+        big_file.write_text("\n".join(f"Row {i}" for i in range(1, 251)), encoding="utf-8")
+
+        output = tools.read_file("big_file.txt", start_line=50, end_line=200)
+        self.assertIn("--- File: big_file.txt (Lines 50-149 of 250) [Truncated: 100 line limit] ---", output)
+        self.assertIn("  50 | Row 50", output)
+        self.assertIn(" 149 | Row 149", output)
+        self.assertNotIn(" 150 | Row 150", output)
+
+    def test_read_file_range_within_limit_on_large_file(self):
+        """Reading a range < MAX_READ_LINES on a large file succeeds without truncation flag."""
+        big_file = self.workspace_path / "big_file.txt"
+        big_file.write_text("\n".join(f"Row {i}" for i in range(1, 251)), encoding="utf-8")
+
+        output = tools.read_file("big_file.txt", start_line=120, end_line=150)
+        self.assertIn("--- File: big_file.txt (Lines 120-150 of 250) ---", output)
+        self.assertNotIn("Truncated", output)
+        self.assertIn(" 120 | Row 120", output)
+        self.assertIn(" 150 | Row 150", output)
+        self.assertNotIn(" 119 | Row 119", output)
+        self.assertNotIn(" 151 | Row 151", output)
+
+    def test_read_file_exact_limit_boundary(self):
+        """Reading exactly 100 lines is permitted without triggering the truncation flag."""
+        big_file = self.workspace_path / "big_file.txt"
+        big_file.write_text("\n".join(f"Row {i}" for i in range(1, 251)), encoding="utf-8")
+
+        output = tools.read_file("big_file.txt", start_line=101, end_line=200)
+        self.assertIn("--- File: big_file.txt (Lines 101-200 of 250) ---", output)
+        self.assertNotIn("Truncated", output)
+        self.assertIn(" 101 | Row 101", output)
+        self.assertIn(" 200 | Row 200", output)
+        self.assertNotIn(" 100 | Row 100", output)
+        self.assertNotIn(" 201 | Row 201", output)
+
     def test_utf8_encoding_preserved(self):
         """Multi-byte UTF-8 characters (emojis, accents) read accurately."""
         utf8_file = self.workspace_path / "utf8.txt"
