@@ -73,7 +73,7 @@ if __name__ == "__main__":
 
                         if not tool:
                             result = f"Error: Unrecognized tool '{step.name}'."
-                        elif tool.requires_approval:
+                        elif tool.is_approval_required(tool_args):
                             # 1. Format and render visual preview (delegated to cli.py)
                             title, body = format_tool_preview(step.name, tool_args)
 

@@ -89,3 +89,14 @@ def colorize_diff(diff_text: str) -> str:
             colored_lines.append(line)
 
     return "\n".join(colored_lines)
+
+
+def get_file_line_count(path: str) -> int | None:
+    """Returns the total line count of a workspace file, or None if the file does not exist."""
+    try:
+        target = _resolve_path(path)
+        if target.exists() and target.is_file():
+            return len(target.read_text(encoding="utf-8", errors="replace").splitlines())
+    except Exception:
+        pass
+    return None

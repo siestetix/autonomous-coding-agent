@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Callable
 from pathlib import Path
 from config import WORKSPACE_DIR
+from context import get_blocked_context_files
 
 def _resolve_path(path: str) -> Path:
     """Internal helper: Resolves any relative or absolute path against WORKSPACE_DIR.
@@ -25,6 +26,49 @@ def _resolve_path(path: str) -> Path:
 
     return target
 
+def _is_system_instruction_file(full_path: Path) -> bool:
+    """Checks whether the file is in the list of files loaded into system instructions or role contexts."""
+    try:
+        blocked_files = get_blocked_context_files()
+        context_dir = (WORKSPACE_DIR / "context").resolve()
+        if full_path.parent.resolve() == context_dir and full_path.suffix.lower() == ".md":
+            return True
+        if full_path.name in blocked_files:
+            return True
+    except Exception:
+        pass
+    return False
+
+def _read_file_requires_approval(args: dict) -> bool:
+    """Evaluates whether reading a specific file requires Tier 2 human approval.
+
+    Auto-approved (Tier 1): Regular source code, configs, markdown docs.
+    Approval-gated (Tier 2): System context files, raw logs, historical journals, and git internals.
+    """
+    path = args.get("path", "")
+    if not path:
+        return False
+
+    try:
+        full_path = _resolve_path(path)
+    except Exception:
+        return False
+
+    if full_path.suffix.lower() == ".log":
+        return True
+
+    if _is_system_instruction_file(full_path):
+        return True
+
+    journal_dir = (WORKSPACE_DIR / "context" / "journal").resolve()
+    if full_path.is_relative_to(journal_dir):
+        return True
+
+    if ".git" in full_path.parts:
+        return True
+
+    return False
+
 # --- The Tool Abstraction ---
 @dataclass
 class Tool:
@@ -32,7 +76,12 @@ class Tool:
     name: str
     schema: dict
     handler: Callable[..., str]
-    requires_approval: bool = False  # False = Tier 1 (Auto), True = Tier 2 (HitL)
+    requires_approval: bool | Callable[[dict], bool] = False
+
+    def is_approval_required(self, args: dict) -> bool:
+        if callable(self.requires_approval):
+            return self.requires_approval(args)
+        return bool(self.requires_approval)
 
 # --- 1. Tool Implementations ---
 
@@ -303,7 +352,7 @@ TOOL_REGISTRY: dict[str, Tool] = {
         name="read_file",
         schema=read_file_schema,
         handler=read_file,
-        requires_approval=False  # Tier 1: Auto-approved
+        requires_approval=_read_file_requires_approval  # Tier 1 for regular files; Tier 2 for logs, journals, .git
     ),
     "list_directory": Tool(
         name="list_directory",

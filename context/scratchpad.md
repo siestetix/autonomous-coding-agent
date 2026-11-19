@@ -1,22 +1,18 @@
 # Active Working Scratchpad
 
-**Current Sprint:** `feat/context-compaction`  
-**Status:** In-Flight / Clean Reset Pending  
+## Current Sprint: Token Guardrails & Context Conservation
+- **Status:** Phase 1 Complete (Dynamic HitL approval for context files, logs, and journals implemented and verified).
+- **Context:** Previous session hit 112k tokens due to unconstrained `read_file` chaining on context files and raw logs.
 
----
+### Priority 1: Hard Token Guardrails (`tools.py`)
+- [x] Require Tier 2 human approval for reading system context markdowns (`context/*.md`), logs (`*.log`), historical journals (`context/journal/`), and `.git/`.
+- [ ] Enforce a maximum read slice limit of 100 lines per call on `read_file`.
+- [ ] Implement the INTENT feature (mandatory intent parameter / loop circuit breaker).
 
-### In-Flight Priorities & Next Actions
-1. **Hard Token Guardrails (`tools.py`):**
-   - Disallow `read_file` on files already loaded in system prompt (`project_memory.md`, persona, `shared.md`, `scratchpad.md`).
-   - Disallow reading raw `agent.log` and `.git/` logs.
-   - Enforce a maximum read slice limit of 100 lines per call.
-2. **`sessions.json` Exit Bug Investigation:**
-   - Trace session shutdown flow to identify why an active session ID was blanked to `""` and prompted an unexpected duplicate record.
-3. **ADR-0010 (Automated Compaction Engine):**
-   - Implement turn/token compaction triggers to prevent runaway context growth.
+### Priority 2: Session Exit Bug Investigation (`session.py`)
+- Reproduce empty `id: ""` and duplicate prepended session record on shutdown (Backlog Item #12).
 
----
-
-### Invariant Reminders
-- Do NOT re-read context markdown files on startup; they are already in the system prompt.
-- Keep all tool reads strictly surgical (<100 lines).
+### Invariant Rules
+- Keep reads surgical (<100 lines).
+- Never read raw logs or historical journals unless explicitly approved.
+- Trust in-memory prompt context on startup; avoid speculative reads of prompt markdowns, reserving reads for surgical patch preparation under Tier 2 approval.

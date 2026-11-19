@@ -179,6 +179,37 @@ class TestReadFileTool(unittest.TestCase):
         output = tools.read_file("utf8.txt")
         self.assertIn("Hola mundo! 🚀 Configuración", output)
 
+    def test_read_file_approval_requirements(self):
+        """Validates Tier 1 vs Tier 2 dynamic approval logic for read_file."""
+        read_tool = tools.TOOL_REGISTRY["read_file"]
+
+        # Regular files -> Auto-approved (Tier 1)
+        self.assertFalse(read_tool.is_approval_required({"path": "sample.txt"}))
+        self.assertFalse(read_tool.is_approval_required({"path": "src/main.py"}))
+
+        # Context instructions & personas -> Approval required (Tier 2)
+        context_dir = self.workspace_path / "context"
+        context_dir.mkdir()
+        (context_dir / "project_memory.md").write_text("mem", encoding="utf-8")
+        (context_dir / "shared.md").write_text("shared", encoding="utf-8")
+        (context_dir / "python_tutor.md").write_text("tutor", encoding="utf-8")
+
+        for fname in ["context/project_memory.md", "context/shared.md", "context/python_tutor.md", "project_memory.md"]:
+            self.assertTrue(read_tool.is_approval_required({"path": fname}))
+
+        # Logs -> Approval required (Tier 2)
+        self.assertTrue(read_tool.is_approval_required({"path": "agent.log"}))
+        self.assertTrue(read_tool.is_approval_required({"path": "debug.log"}))
+
+        # Historical journal -> Approval required (Tier 2)
+        journal_dir = self.workspace_path / "context" / "journal"
+        journal_dir.mkdir(parents=True)
+        (journal_dir / "session_old.md").write_text("old", encoding="utf-8")
+        self.assertTrue(read_tool.is_approval_required({"path": "context/journal/session_old.md"}))
+
+        # Git internals -> Approval required (Tier 2)
+        self.assertTrue(read_tool.is_approval_required({"path": ".git/config"}))
+
 
 class TestListDirectoryTool(unittest.TestCase):
     """Verifies directory listing, filtering, and safety checks."""
@@ -367,11 +398,12 @@ class TestToolRegistryAndSchemas(unittest.TestCase):
 
     def test_tier_policies(self):
         """Tier 1 tools must be auto-approved; Tier 2 must require approval."""
-        self.assertFalse(tools.TOOL_REGISTRY["read_file"].requires_approval)
-        self.assertFalse(tools.TOOL_REGISTRY["list_directory"].requires_approval)
-        self.assertTrue(tools.TOOL_REGISTRY["write_file"].requires_approval)
-        self.assertTrue(tools.TOOL_REGISTRY["patch_file"].requires_approval)
-        self.assertTrue(tools.TOOL_REGISTRY["execute_python_code"].requires_approval)
+        self.assertFalse(tools.TOOL_REGISTRY["read_file"].is_approval_required({"path": "sample.txt"}))
+        self.assertTrue(tools.TOOL_REGISTRY["read_file"].is_approval_required({"path": "agent.log"}))
+        self.assertFalse(tools.TOOL_REGISTRY["list_directory"].is_approval_required({}))
+        self.assertTrue(tools.TOOL_REGISTRY["write_file"].is_approval_required({}))
+        self.assertTrue(tools.TOOL_REGISTRY["patch_file"].is_approval_required({}))
+        self.assertTrue(tools.TOOL_REGISTRY["execute_python_code"].is_approval_required({}))
 
     def test_get_tool_schemas_gemini_format(self):
         """Bundled schemas match the Google GenAI function declaration format."""

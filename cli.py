@@ -3,7 +3,7 @@ cli.py - Command-line interface input handling, draft protection, and tool previ
 Handles multiline user input (Ctrl+D / END), non-destructive Ctrl+C interrupts, and HitL visual previews.
 """
 
-from diff_utils import colorize_diff, generate_patch_diff, generate_unified_diff
+from diff_utils import colorize_diff, generate_patch_diff, generate_unified_diff, get_file_line_count
 
 
 def format_tool_preview(tool_name: str, tool_args: dict) -> tuple[str | None, str | None]:
@@ -31,6 +31,22 @@ def format_tool_preview(tool_name: str, tool_args: dict) -> tuple[str | None, st
                 tool_args.get("replace_block", "")
             )
             body = colorize_diff(raw_diff)
+            return title, body
+
+        case "read_file":
+            target_path = tool_args.get("path", "")
+            title = f"[APPROVAL REQUIRED TO READ SENSITIVE/LARGE FILE]: {target_path}"
+            total_lines = get_file_line_count(target_path)
+            if total_lines is None:
+                return title, f"--- Error: File '{target_path}' not found ---"
+
+            start = max(1, tool_args.get("start_line") or 1)
+            end = tool_args.get("end_line") or total_lines
+            body = (
+                f"Target: {target_path} (total lines: {total_lines})\n"
+                f"Requested Slice: lines {start} to {end}\n"
+                "Note: Reading logs, historical journals, or git internals requires confirmation to prevent context bloat."
+            )
             return title, body
 
         case _:
