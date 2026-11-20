@@ -9,7 +9,7 @@ Building a local, secure, stateful, and autonomous multi-persona AI coding agent
 - **Modification Protocol:** Full writes use atomic temporary swaps (`os.replace`). Patches require strict single-occurrence exact matching (`count == 1`).
 - **Human-in-the-Loop:** Routine inspection tools are auto-approved (Tier 1). State-modifying tools, code execution, and sensitive reads (system context files, raw logs, historical journals, and `.git/`) dynamically require human confirmation (Tier 2).
 - **Credential Storage:** API credentials resolve dynamically via OS Keyring (`secret-tool`) or environment. Never store plaintext `.env` on disk.
-- **Context Economy:** Injected system instructions, memory, and personas must not be speculatively re-read to avoid context bloat; surgical reads are reserved for targeted patch preparation under Tier 2 approval.
+- **Context Economy & Guardrails:** Injected system instructions, memory, and personas must not be speculatively re-read to avoid context bloat; surgical reads are reserved for targeted patch preparation under Tier 2 approval. `read_file` enforces a 100-line slice limit. `CircuitBreaker` enforces a budget of 2 free reads per turn, dynamically elevating subsequent reads to Tier 2 approval to prevent speculative sprawl, while identical consecutive calls are halted autonomously. Tools declare a mandatory `intent` parameter.
 
 ### 3. Core Subsystems & Workspace State
 - **Modules (DAG Architecture):** `main.py` (coordinator), `tools.py` (tool registry & dynamic two-tier policy), `config.py` (paths/credentials), `logger.py` (audit), `session.py` (lifecycle/persistence), `context.py` (prompts), `cli.py` (input/previews), `diff_utils.py` (diff engine).
@@ -20,7 +20,7 @@ Building a local, secure, stateful, and autonomous multi-persona AI coding agent
 - **Workspace Architecture:** Decoupled CLI engine from target projects (ADR-0009). Supports dynamic workspace resolution via `AGENT_WORKSPACE` and `config.set_workspace_dir()`, binding to `./context/` contracts. Defaults to `.` for self-hosting.
 
 ### 4. Active Objective & Sprint
-- **Sprint:** Token Guardrails & Context Conservation
+- **Sprint:** Token Guardrails & Context Conservation (Completed)
 - **Branch:** `feat/token-guardrails`
 - **Deliverables:**
   - Guardrails on file reading tools to prevent context flooding and unbudgeted consumption.

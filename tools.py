@@ -85,9 +85,52 @@ class Tool:
             return self.requires_approval(args)
         return bool(self.requires_approval)
 
+class CircuitBreaker:
+    """Turn-scoped circuit breaker enforcing read budgets and sprawl prevention."""
+
+    def __init__(self, max_free_reads: int = 2, max_identical_repeats: int = 2):
+        self.max_free_reads = max_free_reads
+        self.max_identical_repeats = max_identical_repeats
+        self.reads_this_turn: int = 0
+        self.call_history: list[tuple[str, str]] = []
+
+    def reset(self) -> None:
+        """Resets turn-scoped counters when a new user prompt begins."""
+        self.reads_this_turn = 0
+        self.call_history.clear()
+
+    def should_escalate_read(self, tool_name: str) -> tuple[bool, str | None]:
+        """Determines if a read_file call should be dynamically escalated to Tier 2."""
+        if tool_name == "read_file" and self.reads_this_turn >= self.max_free_reads:
+            return (
+                True,
+                f"Read budget threshold exceeded ({self.reads_this_turn} reads already performed this turn)."
+            )
+        return False, None
+
+    def detect_identical_call_loop(self, tool_name: str, tool_args: dict) -> tuple[bool, str | None]:
+        """Detects if the exact same tool and arguments are being called repeatedly."""
+        arg_signature = str(tuple(sorted((k, str(v)) for k, v in tool_args.items() if k != "intent")))
+        entry = (tool_name, arg_signature)
+        self.call_history.append(entry)
+
+        if len(self.call_history) >= self.max_identical_repeats:
+            recent = self.call_history[-self.max_identical_repeats:]
+            if all(e == entry for e in recent):
+                return (
+                    True,
+                    f"Identical call to '{tool_name}' repeated {self.max_identical_repeats} consecutive times."
+                )
+        return False, None
+
+    def record_execution(self, tool_name: str) -> None:
+        """Records a completed execution to update turn metrics."""
+        if tool_name == "read_file":
+            self.reads_this_turn += 1
+
 # --- 1. Tool Implementations ---
 
-def read_file(path: str, start_line: int = 1, end_line: int | None = None) -> str:
+def read_file(path: str, start_line: int = 1, end_line: int | None = None, intent: str = "") -> str:
     try:
         full_path = _resolve_path(path)
         with open(full_path, "r", encoding="utf-8") as f:
@@ -163,7 +206,7 @@ def list_directory(path: str = ".") -> str:
     header = f"--- Directory: {path or '.'} ({len(dirs)} dirs, {len(files)} files) ---"
     return "\n".join([header] + dirs + files)
 
-def write_file(path: str, content: str) -> str:
+def write_file(path: str, content: str, intent: str = "") -> str:
     """Writes content to a file in the workspace using atomic replacement.
     Automatically creates any missing parent directories.
     """
@@ -198,7 +241,7 @@ def write_file(path: str, content: str) -> str:
             temp_path.unlink()
         return f"Error writing to '{path}': {e}"
 
-def patch_file(path: str, search_block: str, replace_block: str) -> str:
+def patch_file(path: str, search_block: str, replace_block: str, intent: str = "") -> str:
     """Performs a surgical search-and-replace on a unique block of text in an existing file.
     Uses atomic replacement and enforces exact, non-ambiguous matches.
     """
@@ -257,7 +300,7 @@ def patch_file(path: str, search_block: str, replace_block: str) -> str:
             temp_path.unlink()
         return f"Error writing patch to '{path}': {e}"
 
-def execute_python_code(code: str) -> str:
+def execute_python_code(code: str, intent: str = "") -> str:
     """Executes Python code inside an ephemeral gVisor container."""
     docker_command = [
         "flatpak-spawn", "--host", "podman", "run", "--rm", "-i",
@@ -303,9 +346,10 @@ read_file_schema = {
         "properties": {
             "path": {"type": "string", "description": "Relative path to the file."},
             "start_line": {"type": "integer", "description": "1-indexed starting line number (default: 1)."},
-            "end_line": {"type": "integer", "description": "Ending line number (inclusive). Capped at 100 lines from start_line."}
+            "end_line": {"type": "integer", "description": "Ending line number (inclusive). Capped at 100 lines from start_line."},
+            "intent": {"type": "string", "description": "The specific reason or objective for reading this file."}
         },
-        "required": ["path"]
+        "required": ["path", "intent"]
     }
 }
 
@@ -327,9 +371,10 @@ write_file_schema = {
         "type": "object",
         "properties": {
             "path": {"type": "string", "description": "Relative path to the file to create or overwrite."},
-            "content": {"type": "string", "description": "The full text content to write."}
+            "content": {"type": "string", "description": "The full text content to write."},
+            "intent": {"type": "string", "description": "The specific reason or objective for creating or writing this file."}
         },
-        "required": ["path", "content"]
+        "required": ["path", "content", "intent"]
     }
 }
 
@@ -341,9 +386,10 @@ patch_file_schema = {
         "properties": {
             "path": {"type": "string", "description": "Relative path to the existing file to patch."},
             "search_block": {"type": "string", "description": "The exact existing lines to find. Must match uniquely."},
-            "replace_block": {"type": "string", "description": "The new replacement lines."}
+            "replace_block": {"type": "string", "description": "The new replacement lines."},
+            "intent": {"type": "string", "description": "The specific reason or objective for applying this patch."}
         },
-        "required": ["path", "search_block", "replace_block"]
+        "required": ["path", "search_block", "replace_block", "intent"]
     }
 }
 
@@ -353,9 +399,10 @@ execute_code_schema = {
     "parameters": {
         "type": "object",
         "properties": {
-            "code": {"type": "string", "description": "The raw Python code to execute."}
+            "code": {"type": "string", "description": "The raw Python code to execute."},
+            "intent": {"type": "string", "description": "The specific reason or objective for running this code."}
         },
-        "required": ["code"]
+        "required": ["code", "intent"]
     }
 }
 

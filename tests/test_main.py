@@ -60,5 +60,19 @@ class TestRecoveryLogicConditions(unittest.TestCase):
         self.assertEqual(err_code, 400)
         self.assertFalse(is_ancestor)
 
+    def test_empty_patch_search_block_guard_condition(self):
+        """Empty or whitespace-only search_block in patch_file must be detected."""
+        test_cases = [
+            ("patch_file", "", True),
+            ("patch_file", "   ", True),
+            ("patch_file", "\n\t", True),
+            ("patch_file", "valid_code()", False),
+            ("write_file", "", False),  # write_file does not require search_block
+        ]
+        for tool_name, search_block, expected in test_cases:
+            args = {"path": "main.py", "search_block": search_block}
+            is_empty_patch = (tool_name == "patch_file" and not str(args.get("search_block", "")).strip())
+            self.assertEqual(is_empty_patch, expected)
+
 if __name__ == "__main__":
     unittest.main()

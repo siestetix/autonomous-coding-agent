@@ -35,7 +35,7 @@ def format_tool_preview(tool_name: str, tool_args: dict) -> tuple[str | None, st
 
         case "read_file":
             target_path = tool_args.get("path", "")
-            title = f"[APPROVAL REQUIRED TO READ SENSITIVE/LARGE FILE]: {target_path}"
+            title = f"[APPROVAL REQUIRED TO READ FILE]: {target_path}"
             total_lines = get_file_line_count(target_path)
             if total_lines is None:
                 return title, f"--- Error: File '{target_path}' not found ---"
@@ -45,7 +45,7 @@ def format_tool_preview(tool_name: str, tool_args: dict) -> tuple[str | None, st
             body = (
                 f"Target: {target_path} (total lines: {total_lines})\n"
                 f"Requested Slice: lines {start} to {end}\n"
-                "Note: Reading logs, historical journals, or git internals requires confirmation to prevent context bloat."
+                "Note: Confirmation required to verify target and prevent context sprawl."
             )
             return title, body
 

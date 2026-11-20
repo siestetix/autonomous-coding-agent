@@ -2,7 +2,7 @@
 
 This document records the chronological feature milestones delivered during the platform's development.
 
-## Completed Milestones (1–22)
+## Completed Milestones (1–23)
 
 1. **Execution Sandbox:** Podman + gVisor (`runsc`) kernel-isolated container execution (`--read-only`, `--network none`, 64MB tmpfs at `/tmp`).
 2. **Human-in-the-Loop Gate:** Mandatory 3-digit line-numbered preview (`{i:3d}`) and explicit `[y/N]` approval gate for all sandbox executions.
@@ -26,3 +26,4 @@ This document records the chronological feature milestones delivered during the 
 20. **Secure Credential Resolution:** Integrated automatic Linux FreeDesktop Secret Service (`secret-tool`) lookup and `.env` fallback in `config.py` using short-circuit fallback chains.
 21. **Architecture Decision Records (ADRs):** Established standard repository in `docs/adr/` with `template.md` and foundational records documenting system architecture and governance.
 22. **Hierarchical Memory Architecture & Workspace Separation:** Established the 4-tier memory hierarchy (ADR-0009), decoupled the agent engine from target project workspaces, implemented dynamic workspace path resolution in `config.py`, working memory loading in `context.py`, and initialized episodic session journal directory.
+23. **Token Conservation Guardrails, Mandatory Intent & Sprawl Circuit Breaker:** Implemented dynamic Tier 2 approval for context files, logs, and git internals; enforced 100-line read slicing limits on `read_file`; added mandatory `intent` schemas across tool invocations; built turn-scoped `CircuitBreaker` with dynamic Tier 2 read sprawl escalation (budget of 2 free reads per turn) and identical call loop detection (`detect_identical_call_loop`); and hardened patch preview against empty search blocks.

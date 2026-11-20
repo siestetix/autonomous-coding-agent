@@ -491,5 +491,78 @@ class TestExecutePythonCode(unittest.TestCase):
         self.assertEqual(result, "Error: Execution timed out.")
 
 
+class TestCircuitBreakerAndIntentGuardrails(unittest.TestCase):
+    """Verifies mandatory intent schemas, handler signatures, and CircuitBreaker logic."""
+
+    def test_schemas_require_intent(self):
+        """Action and read schemas must declare intent as a required parameter."""
+        schemas_by_name = {s["name"]: s for s in tools.get_tool_schemas()}
+
+        for tool_name in ["read_file", "write_file", "patch_file", "execute_python_code"]:
+            schema = schemas_by_name[tool_name]
+            properties = schema["parameters"]["properties"]
+            required = schema["parameters"].get("required", [])
+
+            self.assertIn("intent", properties, f"{tool_name} missing 'intent' in properties")
+            self.assertIn("intent", required, f"{tool_name} missing 'intent' in required")
+
+    def test_circuit_breaker_read_budget_escalation(self):
+        """First 2 reads are free; 3rd read triggers escalation."""
+        cb = tools.CircuitBreaker(max_free_reads=2)
+
+        # 1st read: free
+        escalate, reason = cb.should_escalate_read("read_file")
+        self.assertFalse(escalate)
+        self.assertIsNone(reason)
+        cb.record_execution("read_file")
+
+        # 2nd read: free
+        escalate, reason = cb.should_escalate_read("read_file")
+        self.assertFalse(escalate)
+        self.assertIsNone(reason)
+        cb.record_execution("read_file")
+
+        # 3rd read: escalated!
+        escalate, reason = cb.should_escalate_read("read_file")
+        self.assertTrue(escalate)
+        self.assertIn("Read budget threshold exceeded", reason)
+
+    def test_circuit_breaker_reset_clears_budget(self):
+        """reset() resets reads_this_turn back to 0."""
+        cb = tools.CircuitBreaker(max_free_reads=2)
+        cb.record_execution("read_file")
+        cb.record_execution("read_file")
+        self.assertEqual(cb.reads_this_turn, 2)
+
+        cb.reset()
+        self.assertEqual(cb.reads_this_turn, 0)
+        escalate, _ = cb.should_escalate_read("read_file")
+        self.assertFalse(escalate)
+
+    def test_circuit_breaker_identical_loop_detection(self):
+        """Identical consecutive tool calls trip loop detection."""
+        cb = tools.CircuitBreaker(max_identical_repeats=2)
+
+        args1 = {"path": "main.py", "intent": "inspect"}
+        is_loop, _ = cb.detect_identical_call_loop("read_file", args1)
+        self.assertFalse(is_loop)
+
+        # Same path, even with different intent -> identical functional call trips
+        args2 = {"path": "main.py", "intent": "inspect again"}
+        is_loop, reason = cb.detect_identical_call_loop("read_file", args2)
+        self.assertTrue(is_loop)
+        self.assertIn("Identical call to 'read_file' repeated", reason)
+
+    def test_circuit_breaker_different_calls_do_not_trip_loop(self):
+        """Different arguments do not trip loop detection."""
+        cb = tools.CircuitBreaker(max_identical_repeats=2)
+
+        is_loop, _ = cb.detect_identical_call_loop("read_file", {"path": "file1.py"})
+        self.assertFalse(is_loop)
+
+        is_loop, _ = cb.detect_identical_call_loop("read_file", {"path": "file2.py"})
+        self.assertFalse(is_loop)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,8 @@
+import re
 from google import genai
 from google.genai import errors
 from config import BASE_DIR
-from tools import TOOL_REGISTRY, get_tool_schemas
+from tools import TOOL_REGISTRY, get_tool_schemas, CircuitBreaker
 from logger import log_interaction
 from session import generate_summary, save_session, select_session
 from context import load_context
@@ -14,6 +15,7 @@ if __name__ == "__main__":
     resumed_session_id, active_role = select_session()
     session_record_id = resumed_session_id  # Tracks the persistent row in sessions.json
     interaction = None
+    circuit_breaker = CircuitBreaker()
 
     # Outer loop for continous user input
     while True:
@@ -30,6 +32,8 @@ if __name__ == "__main__":
 
         if not user_prompt.strip():
             continue
+
+        circuit_breaker.reset()
 
         # Create or continue interaction with ancestor/expiration recovery
         try:
@@ -68,23 +72,38 @@ if __name__ == "__main__":
                     if step.type == "function_call":
                         tool_called = True
                         print(f"\n[MODEL REQUESTED TOOL] Name: {step.name}")
-                        tool=TOOL_REGISTRY.get(step.name)
+                        tool = TOOL_REGISTRY.get(step.name)
                         tool_args = step.arguments or {}
+                        intent = tool_args.get("intent")
+                        if intent:
+                            print(f"[INTENT]: {intent}")
 
                         if not tool:
                             result = f"Error: Unrecognized tool '{step.name}'."
-                        elif tool.is_approval_required(tool_args):
+                        elif (loop_check := circuit_breaker.detect_identical_call_loop(step.name, tool_args))[0]:
+                            loop_reason = loop_check[1]
+                            print(f"\n[CIRCUIT BREAKER TRIPPED]: {loop_reason}")
+                            result = (
+                                f"Circuit breaker tripped: {loop_reason}. "
+                                "SYSTEM DIRECTIVE: Repetitive tool execution loop detected. "
+                                "Do not repeat this identical call. Alter your strategy, verify previous results, or ask the user for clarification."
+                            )
+                        elif tool.is_approval_required(tool_args) or (escalate_check := circuit_breaker.should_escalate_read(step.name))[0]:
+                            if not tool.is_approval_required(tool_args):
+                                print(f"\n{'!' * 50}\n[CIRCUIT BREAKER: READ BUDGET EXCEEDED]\n{escalate_check[1]}\n{'!' * 50}")
                             # 1. Format and render visual preview (delegated to cli.py)
                             title, body = format_tool_preview(step.name, tool_args)
 
-                            # Early-abort guard: If preview generation detects an invalid patch,
+                            # Early-abort guard: If preview generation detects an invalid patch or empty search block,
                             # auto-reject without prompting the user for an action that is guaranteed to fail!
-                            if body and (body.startswith("--- Error:") or body.startswith("--- Preview Warning:")):
-                                clean_error = body.strip("- \n")
-                                print(f"\n{'=' * 50}\n[PREVIEW VALIDATION FAILED]: {step.name}\n{'-' * 50}\n{body}\n{'-' * 50}")
+                            is_empty_patch = (step.name == "patch_file" and not str(tool_args.get("search_block", "")).strip())
+                            if is_empty_patch or (body and ("Error:" in body or "Preview Warning:" in body)):
+                                clean_error = "search_block cannot be empty in patch_file" if is_empty_patch else re.sub(r'\x1b\[[0-9;]*m', '', body).strip("- \n")
+                                print(f"\n{'=' * 50}\n[PREVIEW VALIDATION FAILED]: {step.name}\n{'-' * 50}\n{clean_error}\n{'-' * 50}")
                                 result = (
                                     f"Execution rejected automatically: {clean_error}. "
                                     "SYSTEM DIRECTIVE: The proposed patch is invalid and cannot be applied to the current file. "
+                                    "search_block must contain the exact non-empty lines to replace. "
                                     "Inspect the file using read_file to verify exact lines, whitespace, and indentation, then call the tool again."
                                 )
                             else:
@@ -101,6 +120,7 @@ if __name__ == "__main__":
                                 # 3. Decision handling
                                 if user_decision.lower() in ["y", "yes"]:
                                     result = tool.handler(**tool_args)
+                                    circuit_breaker.record_execution(step.name)
                                 elif user_decision.lower() in ["n", "no", ""]:
                                     print(f"[EXECUTION REJECTED BY USER]: {step.name}")
                                     result = (
@@ -120,6 +140,7 @@ if __name__ == "__main__":
                             # Tier 1: Auto-approved tools (read_file, list_directory)
                             print(f"[AUTO-EXECUTE] Running {step.name}({tool_args})...")
                             result = tool.handler(**tool_args)
+                            circuit_breaker.record_execution(step.name)
 
                         # Output tool result and report back to Gemini (common to all branches)
                         print(f"[TOOL RESULT]:\n{result}")
