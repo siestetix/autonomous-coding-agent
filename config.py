@@ -6,6 +6,7 @@ and secure credential resolution via Linux secret-tool / OS keyring.
 
 import os
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 # Base directory: The folder containing this repository
@@ -20,6 +21,26 @@ LOG_FILE = BASE_DIR / "agent.log"
 CONTEXT_DIR = WORKSPACE_DIR / "context"
 JOURNAL_DIR = CONTEXT_DIR / "journal"
 
+# ---------------------------------------------------------------------------
+# Model Tiers
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class ModelRegistry:
+    # Basic / Worker: Fast everyday coding, routine edits, subagent tasks
+    BASIC: str = os.getenv("BASIC_MODEL", "gemini-4-hydrogen")
+    # Medium / Reasoning: Interactive engineering, multi-file refactoring, debugging
+    MEDIUM: str = os.getenv("MEDIUM_MODEL", "gemini-4-neon")
+    # Advanced / Escalation: Long-horizon analysis, root cause isolation, verification
+    ADVANCED: str = os.getenv("ADVANCED_MODEL", "gemini-4-carbon")
+    # Lightweight / Utility: Sub-second extraction, 140-char summaries, metadata
+    LIGHTWEIGHT: str = os.getenv("LIGHT_MODEL", "gemini-3.5-flash-lite")
+
+MODELS = ModelRegistry()
+
+BASIC_MODEL = MODELS.BASIC
+MEDIUM_MODEL = MODELS.MEDIUM
+ADVANCED_MODEL = MODELS.ADVANCED
+LIGHTWEIGHT_MODEL = MODELS.LIGHTWEIGHT
 
 def get_workspace_dir() -> Path:
     """Returns the active workspace directory."""

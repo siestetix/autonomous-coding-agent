@@ -9,6 +9,7 @@ from datetime import datetime
 from google import genai
 from config import SESSIONS_FILE
 from logger import log_interaction
+from config import BASIC_MODEL
 
 def load_sessions() -> list[dict]:
     """Loads saved sessions from disk."""
@@ -77,7 +78,7 @@ def generate_summary(client: genai.Client, interaction_id: str) -> str:
     """Generates an automatic summary (under 140 chars) on exit."""
     try:
         summary_interaction = client.interactions.create(
-            model="gemini-3.8-flash",
+            model=BASIC_MODEL,
             previous_interaction_id=interaction_id,
             input="Provide a brief summary of our conversation in under 140 characters. Output only the summary, nothing else."
         )

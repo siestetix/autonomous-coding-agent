@@ -7,6 +7,7 @@ from logger import log_interaction
 from session import generate_summary, save_session, select_session
 from context import load_context
 from cli import format_tool_preview, get_user_input
+from config import BASIC_MODEL
 
 if __name__ == "__main__":
     client = genai.Client()
@@ -40,7 +41,7 @@ if __name__ == "__main__":
             if interaction is None:
                 if resumed_session_id:
                     interaction = client.interactions.create(
-                        model="gemini-3.8-flash",
+                        model=BASIC_MODEL,
                         previous_interaction_id=resumed_session_id,
                         tools=get_tool_schemas(),
                         input=user_prompt
@@ -48,16 +49,15 @@ if __name__ == "__main__":
                     event_name = "RESUMED_SESSION_START"
                 else:
                     interaction = client.interactions.create(
-                        model="gemini-3.8-flash",
+                        model=BASIC_MODEL,
                         system_instruction=load_context(active_role),
-                        generation_config={"temperature": 0.0},
                         tools=get_tool_schemas(),
                         input=user_prompt
                     )
                     event_name = "NEW_SESSION_START"
             else:
                 interaction = client.interactions.create(
-                    model="gemini-3.8-flash",
+                    model=BASIC_MODEL,
                     previous_interaction_id=interaction.id,
                     input=user_prompt
                 )
@@ -65,10 +65,16 @@ if __name__ == "__main__":
 
             log_interaction(event_name, interaction)
 
+            if getattr(interaction, "status", None) == "failed":
+                errs = getattr(interaction, "errors", [])
+                print(f"\n[INTERACTION FAILED]: {errs}")
+                log_interaction("INTERACTION_FAILED", str(errs))
+                continue
+
             # Inner loop for agent tool execution and self-healing
             while True:
                 tool_called = False
-                for step in interaction.steps:
+                for step in (interaction.steps or []):
                     if step.type == "function_call":
                         tool_called = True
                         print(f"\n[MODEL REQUESTED TOOL] Name: {step.name}")
@@ -146,7 +152,7 @@ if __name__ == "__main__":
                         print(f"[TOOL RESULT]:\n{result}")
 
                         interaction = client.interactions.create(
-                            model="gemini-3.8-flash",
+                            model=BASIC_MODEL,
                             previous_interaction_id=interaction.id,
                             input=[{
                                 "type": "function_result",
@@ -161,7 +167,10 @@ if __name__ == "__main__":
                 if not tool_called:
                     break
 
-            print(f"\n[AGENT]:\n{interaction.output_text}")
+            if getattr(interaction, "output_text", None):
+                print(f"\n[AGENT]:\n{interaction.output_text}")
+            else:
+                print("\n[AGENT]: (No text response returned)")
 
         except Exception as e:
             err_msg = str(e).lower()
@@ -186,9 +195,8 @@ if __name__ == "__main__":
                 # Create fresh interaction turn without previous_interaction_id
                 # Note: session_record_id is preserved so sessions.json updates correctly on exit
                 interaction = client.interactions.create(
-                    model="gemini-3.8-flash",
+                    model=BASIC_MODEL,
                     system_instruction=load_context(active_role),
-                    generation_config={"temperature": 0.0},
                     tools=get_tool_schemas(),
                     input=user_prompt
                 )
