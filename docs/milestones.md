@@ -2,7 +2,7 @@
 
 This document records the chronological feature milestones delivered during the platform's development.
 
-## Completed Milestones (1–23)
+## Completed Milestones (1–24)
 
 1. **Execution Sandbox:** Podman + gVisor (`runsc`) kernel-isolated container execution (`--read-only`, `--network none`, 64MB tmpfs at `/tmp`).
 2. **Human-in-the-Loop Gate:** Mandatory 3-digit line-numbered preview (`{i:3d}`) and explicit `[y/N]` approval gate for all sandbox executions.
@@ -27,3 +27,4 @@ This document records the chronological feature milestones delivered during the 
 21. **Architecture Decision Records (ADRs):** Established standard repository in `docs/adr/` with `template.md` and foundational records documenting system architecture and governance.
 22. **Hierarchical Memory Architecture & Workspace Separation:** Established the 4-tier memory hierarchy (ADR-0009), decoupled the agent engine from target project workspaces, implemented dynamic workspace path resolution in `config.py`, working memory loading in `context.py`, and initialized episodic session journal directory.
 23. **Token Conservation Guardrails, Mandatory Intent & Sprawl Circuit Breaker:** Implemented dynamic Tier 2 approval for context files, logs, and git internals; enforced 100-line read slicing limits on `read_file`; added mandatory `intent` schemas across tool invocations; built turn-scoped `CircuitBreaker` with dynamic Tier 2 read sprawl escalation (budget of 2 free reads per turn) and identical call loop detection (`detect_identical_call_loop`); and hardened patch preview against empty search blocks.
+24. **Vendor-Agnostic Model Tiers, Gemini 4 Migration & Test Hardening:** Added frozen `@dataclass ModelRegistry` in `config.py` with `BASIC` (`gemini-4-hydrogen`), `MEDIUM` (`gemini-4-neon`), `ADVANCED` (`gemini-4-carbon`), and `LIGHTWEIGHT` (`gemini-3.5-flash-lite`) tiers plus environment overrides; migrated `main.py` and `session.py` to `BASIC_MODEL` while removing deprecated `temperature` parameters; hardened `main.py` against null `interaction.steps` and null/missing `output_text`; decoupled `session.py` from runtime `google-genai` imports (`from __future__ import annotations` + `TYPE_CHECKING`); and expanded unit test coverage across `test_config.py`, `test_session.py`, and `test_main.py` (`89` passing tests).

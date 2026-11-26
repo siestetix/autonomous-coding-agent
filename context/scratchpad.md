@@ -1,18 +1,13 @@
 # Active Working Scratchpad
 
 ## Current Sprint State (Completed)
-- **Branch**: `feat/token-guardrails`
-- [x] Dynamic Tier 2 approval for context markdowns, logs, journals, and git internals.
-- [x] Maximum read slice limit (100 lines) with auto-capping on `read_file`.
-- [x] Mandatory `intent` parameter and sprawl circuit breaker (`CircuitBreaker`).
+- **Branch**: `test/gemini4-migration`
+- [x] Unit tests for `ModelRegistry` (`tests/test_config.py`), `generate_summary` (`tests/test_session.py`), and `main.py` model/null-safety (`tests/test_main.py`).
+- [x] Runtime SDK decoupling in `session.py` (`from __future__ import annotations` + `TYPE_CHECKING`) for sandbox compatibility.
+- [x] Updated `docs/milestones.md` (Milestone 24) and `docs/backlog.md` (items 11–13).
 
 ## Technical Working Notes
-- Auto-capping chosen over hard error on `read_file` to eliminate wasted LLM round-trips while strictly bounding context consumption.
-- Dynamic Tier 2 approval (`_read_file_requires_approval`) gates context files, raw logs, journals, and `.git/` while keeping regular source code and docs auto-approved.
-
-- Option B `CircuitBreaker` enforces 2 free reads per turn, dynamically elevating subsequent reads to Tier 2 (HitL approval) to prevent speculative sprawl.
-- Identical consecutive calls detected via `detect_identical_call_loop` and halted autonomously.
-- Early-abort guard in `main.py` detects empty `search_block` in `patch_file` and regex-cleans ANSI escapes.
+- (None — sprint completed.)
 
 ## Immediate Next Step
-- Sprint completed. Merge `feat/token-guardrails` into `master`. Next priority: Investigate `sessions.json` exit anomaly.
+- Sprint completed. Merge `test/gemini4-migration` into `master` and plan the next sprint from `docs/backlog.md`.

@@ -1,10 +1,88 @@
 """
 Unit Test Suite for main.py
-Tests: Error condition evaluation, ancestor limit, and session recovery triggers.
+Tests: Error condition evaluation, ancestor limit, session recovery triggers,
+and Gemini 4 migration / null-safety safeguards.
 """
 
+import contextlib
+import importlib.util
+import io
+import runpy
+import sys
+import types
 import unittest
-from unittest.mock import MagicMock
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import cli
+import config
+import context as ctx_module
+import logger
+import session
+import tools
+
+MAIN_PATH = Path(__file__).resolve().parent.parent / "main.py"
+
+
+def _make_step(step_type="function_call", name="", arguments=None, call_id="call_1"):
+    step = MagicMock()
+    step.type = step_type
+    step.name = name
+    step.arguments = arguments if arguments is not None else {}
+    step.id = call_id
+    return step
+
+
+def _make_interaction(interaction_id="int_1", steps=None, output_text="Done", status="completed", errors=None):
+    interaction = MagicMock()
+    interaction.id = interaction_id
+    interaction.steps = steps
+    interaction.output_text = output_text
+    interaction.status = status
+    interaction.errors = errors if errors is not None else []
+    return interaction
+
+
+def _run_main_session(user_inputs, interaction_side_effects, tool_registry_overrides=None):
+    """Executes main.py in a mocked environment and returns (client, stdout)."""
+    mock_client = MagicMock()
+    mock_client.interactions.create.side_effect = interaction_side_effects
+
+    registry_patch = (
+        patch.dict(tools.TOOL_REGISTRY, tool_registry_overrides, clear=False)
+        if tool_registry_overrides
+        else contextlib.nullcontext()
+    )
+
+    if importlib.util.find_spec("google") is not None and importlib.util.find_spec("google.genai") is not None:
+        genai_patch = patch("google.genai.Client", return_value=mock_client)
+    else:
+        mock_google = types.ModuleType("google")
+        mock_genai = types.ModuleType("google.genai")
+        mock_errors = types.ModuleType("google.genai.errors")
+        mock_genai.Client = MagicMock(return_value=mock_client)
+        mock_google.genai = mock_genai
+        genai_patch = patch.dict(
+            sys.modules,
+            {"google": mock_google, "google.genai": mock_genai, "google.genai.errors": mock_errors},
+        )
+
+    stdout_buf = io.StringIO()
+    with (
+        genai_patch,
+        registry_patch,
+        patch.object(session, "select_session", return_value=(None, "engineer")),
+        patch.object(session, "generate_summary", return_value="Test summary"),
+        patch.object(session, "save_session"),
+        patch.object(cli, "get_user_input", side_effect=user_inputs),
+        patch.object(cli, "format_tool_preview", return_value=("Preview", "Body")),
+        patch.object(ctx_module, "load_context", return_value="SYS_CTX"),
+        patch.object(logger, "log_interaction"),
+        contextlib.redirect_stdout(stdout_buf),
+    ):
+        runpy.run_path(str(MAIN_PATH), run_name="__main__")
+
+    return mock_client, stdout_buf.getvalue()
 
 
 class TestRecoveryLogicConditions(unittest.TestCase):
@@ -73,6 +151,65 @@ class TestRecoveryLogicConditions(unittest.TestCase):
             args = {"path": "main.py", "search_block": search_block}
             is_empty_patch = (tool_name == "patch_file" and not str(args.get("search_block", "")).strip())
             self.assertEqual(is_empty_patch, expected)
+
+
+class TestGemini4MigrationAndNullSafety(unittest.TestCase):
+    """Verifies Gemini 4 model tier usage, omitted temperature, and null-safety guards."""
+
+    def test_uses_basic_model_and_omits_temperature(self):
+        """All interactions.create calls use BASIC_MODEL and omit deprecated temperature."""
+        ping_tool = tools.Tool(
+            name="ping_tool",
+            schema={},
+            handler=MagicMock(return_value="pong"),
+            requires_approval=False,
+        )
+        step = _make_step(name="ping_tool", arguments={}, call_id="c1")
+
+        client, stdout = _run_main_session(
+            user_inputs=["hi", "next", "quit"],
+            interaction_side_effects=[
+                _make_interaction("int_1", steps=[step]),
+                _make_interaction("int_2", steps=[], output_text="Pong"),
+                _make_interaction("int_3", steps=[], output_text="Second"),
+            ],
+            tool_registry_overrides={"ping_tool": ping_tool},
+        )
+
+        self.assertEqual(client.interactions.create.call_count, 3)
+        for call in client.interactions.create.call_args_list:
+            self.assertEqual(call.kwargs["model"], config.BASIC_MODEL)
+            self.assertNotIn("temperature", call.kwargs)
+        self.assertIn("Pong", stdout)
+        self.assertIn("Second", stdout)
+
+    def test_null_steps_handled_gracefully(self):
+        """None in interaction.steps does not raise TypeError during step iteration."""
+        _, stdout = _run_main_session(
+            user_inputs=["hello", "quit"],
+            interaction_side_effects=[
+                _make_interaction("int_1", steps=None, output_text="Handled None steps"),
+            ],
+        )
+
+        self.assertIn("Handled None steps", stdout)
+
+    def test_null_and_missing_output_text_handled_gracefully(self):
+        """None or missing output_text falls back to the no-text notice."""
+        # Deleting the attribute prevents MagicMock from auto-creating a truthy child mock
+        missing_attr_interaction = _make_interaction("int_2", steps=[])
+        del missing_attr_interaction.output_text
+
+        _, stdout = _run_main_session(
+            user_inputs=["one", "two", "quit"],
+            interaction_side_effects=[
+                _make_interaction("int_1", steps=[], output_text=None),
+                missing_attr_interaction,
+            ],
+        )
+
+        self.assertEqual(stdout.count("(No text response returned)"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

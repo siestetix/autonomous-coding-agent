@@ -1,13 +1,15 @@
 """
 Unit Test Suite for config.py
-Tests: Path constants and 3-tier GEMINI_API_KEY resolution
-(shell environment -> Linux secret-tool keyring -> .env fallback).
+Tests: Path constants, ModelRegistry tiers/overrides, and 3-tier GEMINI_API_KEY
+resolution (shell environment -> Linux secret-tool keyring -> .env fallback).
 """
 
+import importlib
 import os
 import subprocess
 import tempfile
 import unittest
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -37,6 +39,73 @@ class TestConfigPathConstants(unittest.TestCase):
         self.assertEqual(config.WORKSPACE_DIR, custom_path.resolve())
         self.assertEqual(config.CONTEXT_DIR, custom_path.resolve() / "context")
         self.assertEqual(config.JOURNAL_DIR, custom_path.resolve() / "context" / "journal")
+
+
+class TestModelRegistry(unittest.TestCase):
+    """Verifies ModelRegistry defaults, immutability, aliases, and env overrides."""
+
+    def _reload_config_with_env(self, env: dict[str, str]):
+        """Reloads config in place under a controlled env (reset in tearDown)."""
+        with patch.dict(os.environ, env, clear=True):
+            return importlib.reload(config)
+
+    def tearDown(self):
+        # Restore in-place module attributes under the real os.environ without spawning secret-tool
+        with patch("subprocess.run", side_effect=FileNotFoundError):
+            importlib.reload(config)
+
+    def test_default_model_tiers(self):
+        """ModelRegistry uses expected Gemini 4 tier defaults when env vars are unset."""
+        reloaded = self._reload_config_with_env({"GEMINI_API_KEY": "test_key"})
+        self.assertEqual(reloaded.MODELS.BASIC, "gemini-4-hydrogen")
+        self.assertEqual(reloaded.MODELS.MEDIUM, "gemini-4-neon")
+        self.assertEqual(reloaded.MODELS.ADVANCED, "gemini-4-carbon")
+        self.assertEqual(reloaded.MODELS.LIGHTWEIGHT, "gemini-3.5-flash-lite")
+
+    def test_module_singleton_and_aliases_match(self):
+        """Module-level model constants must match config.MODELS fields."""
+        self.assertIsInstance(config.MODELS, config.ModelRegistry)
+        self.assertEqual(config.BASIC_MODEL, config.MODELS.BASIC)
+        self.assertEqual(config.MEDIUM_MODEL, config.MODELS.MEDIUM)
+        self.assertEqual(config.ADVANCED_MODEL, config.MODELS.ADVANCED)
+        self.assertEqual(config.LIGHTWEIGHT_MODEL, config.MODELS.LIGHTWEIGHT)
+
+    def test_model_registry_is_frozen(self):
+        """ModelRegistry dataclass must be immutable (frozen=True)."""
+        registry = config.ModelRegistry()
+        with self.assertRaises(FrozenInstanceError):
+            registry.BASIC = "tampered-model"
+
+    def test_env_var_overrides_on_reload(self):
+        """Environment variables override each ModelRegistry tier and module alias."""
+        reloaded = self._reload_config_with_env({
+            "GEMINI_API_KEY": "test_key",
+            "BASIC_MODEL": "custom-basic",
+            "MEDIUM_MODEL": "custom-medium",
+            "ADVANCED_MODEL": "custom-advanced",
+            "LIGHT_MODEL": "custom-light",
+        })
+        self.assertEqual(reloaded.MODELS.BASIC, "custom-basic")
+        self.assertEqual(reloaded.MODELS.MEDIUM, "custom-medium")
+        self.assertEqual(reloaded.MODELS.ADVANCED, "custom-advanced")
+        self.assertEqual(reloaded.MODELS.LIGHTWEIGHT, "custom-light")
+        self.assertEqual(reloaded.BASIC_MODEL, "custom-basic")
+        self.assertEqual(reloaded.MEDIUM_MODEL, "custom-medium")
+        self.assertEqual(reloaded.ADVANCED_MODEL, "custom-advanced")
+        self.assertEqual(reloaded.LIGHTWEIGHT_MODEL, "custom-light")
+
+    def test_explicit_constructor_overrides(self):
+        """ModelRegistry allows explicit keyword overrides when instantiated directly."""
+        custom = config.ModelRegistry(
+            BASIC="b-override",
+            MEDIUM="m-override",
+            ADVANCED="a-override",
+            LIGHTWEIGHT="l-override",
+        )
+        self.assertEqual(custom.BASIC, "b-override")
+        self.assertEqual(custom.MEDIUM, "m-override")
+        self.assertEqual(custom.ADVANCED, "a-override")
+        self.assertEqual(custom.LIGHTWEIGHT, "l-override")
 
 
 class TestKeyringAndEnvResolution(unittest.TestCase):

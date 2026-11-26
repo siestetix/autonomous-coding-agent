@@ -12,20 +12,21 @@ Building a local, secure, stateful, and autonomous multi-persona AI coding agent
 - **Context Economy & Guardrails:** Injected system instructions, memory, and personas must not be speculatively re-read to avoid context bloat; surgical reads are reserved for targeted patch preparation under Tier 2 approval. `read_file` enforces a 100-line slice limit. `CircuitBreaker` enforces a budget of 2 free reads per turn, dynamically elevating subsequent reads to Tier 2 approval to prevent speculative sprawl, while identical consecutive calls are halted autonomously. Tools declare a mandatory `intent` parameter.
 
 ### 3. Core Subsystems & Workspace State
-- **Modules (DAG Architecture):** `main.py` (coordinator), `tools.py` (tool registry & dynamic two-tier policy), `config.py` (paths/credentials), `logger.py` (audit), `session.py` (lifecycle/persistence), `context.py` (prompts), `cli.py` (input/previews), `diff_utils.py` (diff engine).
+- **Modules (DAG Architecture):** `main.py` (coordinator), `tools.py` (tool registry & dynamic two-tier policy), `config.py` (paths/credentials/`ModelRegistry`), `logger.py` (audit), `session.py` (lifecycle/persistence), `context.py` (prompts), `cli.py` (input/previews), `diff_utils.py` (diff engine).
+- **Model Tiers:** `ModelRegistry` in `config.py` centralizes vendor-agnostic frozen tiers (`BASIC`, `MEDIUM`, `ADVANCED`, `LIGHTWEIGHT`) with environment variable overrides, defaulting to the Gemini 4 family.
 - **Session Persistence:** `sessions.json` stores conversation pointers, creation timestamps, role tags, and 140-char summaries.
 - **Self-Healing Recovery:** `main.py` catches Google's ~25-turn HTTP 400 ancestor depth wall and 404 timeouts, seamlessly re-bootstrapping fresh root turns without session data loss.
-- **Quality Gate:** Comprehensive mirror unit test suite across 7 modules in `tests/`, enforced by tracked `.githooks/pre-commit`.
+- **Quality Gate:** Comprehensive mirror unit test suite across 8 modules in `tests/`, enforced by tracked `.githooks/pre-commit`.
 - **Governance:** Architecture Decision Records versioned in `docs/adr/`.
 - **Workspace Architecture:** Decoupled CLI engine from target projects (ADR-0009). Supports dynamic workspace resolution via `AGENT_WORKSPACE` and `config.set_workspace_dir()`, binding to `./context/` contracts. Defaults to `.` for self-hosting.
 
 ### 4. Active Objective & Sprint
-- **Sprint:** Token Guardrails & Context Conservation (Completed)
-- **Branch:** `feat/token-guardrails`
+- **Sprint:** Gemini 4 Migration, Model Tiers & Test Coverage (Completed)
+- **Branch:** `test/gemini4-migration`
 - **Deliverables:**
-  - Guardrails on file reading tools to prevent context flooding and unbudgeted consumption.
-  - Repetitive tool execution circuit breaker.
-  - Graceful session exit bug fix.
+  - Unit test coverage for `ModelRegistry`, `generate_summary`, and `main.py` model/null-safety behavior.
+  - Runtime SDK import decoupling (`TYPE_CHECKING`) in `session.py` for minimal-container test compatibility.
+  - Roadmap and milestone updates in `docs/`.
 *(Technical implementation details, checklists, and live handoff state reside in `context/scratchpad.md`)*
 
 ### 5. Environment Quirks & Operational Gotchas
@@ -36,3 +37,4 @@ Building a local, secure, stateful, and autonomous multi-persona AI coding agent
 - **Strict Schema Grounding:** Adhere strictly to declared tool definitions in `tools.py`; never hallucinate parameters from external conventions.
 - **Target Workspace Resolution:** Run `AGENT_WORKSPACE=/path/to/project python main.py` to target an external codebase; the agent mounts that project and binds to its `./context/` memory.
 - **Context Economy & Sensitive Reads:** Trust in-memory prompt context on startup; avoid speculative reads of prompt markdowns or raw logs. Reading system context files, logs, or git internals requires Tier 2 human approval, with reads kept surgical for patch preparation.
+- **Sandbox vs. Host Dependencies:** `execute_python_code` runs inside an ephemeral `python:3.11-slim` container without `google-genai`. Keep type-only SDK imports behind `if TYPE_CHECKING:` (with `from __future__ import annotations`) and isolate missing external SDKs inside unit test harnesses.

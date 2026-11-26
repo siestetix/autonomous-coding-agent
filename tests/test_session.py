@@ -8,7 +8,7 @@ import json
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import session
 
@@ -97,6 +97,39 @@ class TestSessionSelectionMenu(unittest.TestCase):
         session_id, role = session.select_session()
         self.assertIsNone(session_id)
         self.assertEqual(role, "python_tutor")
+
+
+class TestGenerateSummary(unittest.TestCase):
+    """Verifies generate_summary uses BASIC_MODEL and handles failures."""
+
+    @patch("session.log_interaction")
+    def test_generate_summary_uses_basic_model(self, mock_log):
+        """generate_summary passes BASIC_MODEL without temperature and strips output."""
+        mock_client = MagicMock()
+        mock_response = MagicMock(output_text="  Concise summary  \n")
+        mock_client.interactions.create.return_value = mock_response
+
+        summary = session.generate_summary(mock_client, "int_123")
+
+        self.assertEqual(summary, "Concise summary")
+        # Inspect keyword arguments forwarded to client.interactions.create()
+        create_kwargs = mock_client.interactions.create.call_args.kwargs
+        self.assertEqual(create_kwargs["model"], session.BASIC_MODEL)
+        self.assertEqual(create_kwargs["previous_interaction_id"], "int_123")
+        self.assertNotIn("temperature", create_kwargs)
+        mock_log.assert_called_once_with("EXIT_SUMMARY_INTERACTION", mock_response)
+
+    @patch("session.log_interaction")
+    def test_generate_summary_fallback_on_exception(self, mock_log):
+        """generate_summary returns fallback text if API call fails."""
+        mock_client = MagicMock()
+        mock_client.interactions.create.side_effect = RuntimeError("network drop")
+
+        summary = session.generate_summary(mock_client, "int_123")
+
+        self.assertEqual(summary, "Session ended without summary.")
+        mock_log.assert_called_once()
+        self.assertIn("EXIT_SUMMARY_ERROR", mock_log.call_args.args[0])
 
 
 if __name__ == "__main__":

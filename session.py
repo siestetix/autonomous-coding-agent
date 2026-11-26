@@ -3,13 +3,18 @@ session.py - Session lifecycle, persistence, startup menu, and exit summaries.
 Manages disk storage in sessions.json and handles startup menus with Ctrl+C protection.
 """
 
+from __future__ import annotations
+
 import json
 import sys
 from datetime import datetime
-from google import genai
-from config import SESSIONS_FILE
+from typing import TYPE_CHECKING
+
+from config import BASIC_MODEL, SESSIONS_FILE
 from logger import log_interaction
-from config import BASIC_MODEL
+
+if TYPE_CHECKING:
+    from google import genai
 
 def load_sessions() -> list[dict]:
     """Loads saved sessions from disk."""
