@@ -1,13 +1,17 @@
 # Active Working Scratchpad
 
-## Current Sprint State (Completed)
-- **Branch**: `test/gemini4-migration`
-- [x] Unit tests for `ModelRegistry` (`tests/test_config.py`), `generate_summary` (`tests/test_session.py`), and `main.py` model/null-safety (`tests/test_main.py`).
-- [x] Runtime SDK decoupling in `session.py` (`from __future__ import annotations` + `TYPE_CHECKING`) for sandbox compatibility.
-- [x] Updated `docs/milestones.md` (Milestone 24) and `docs/backlog.md` (items 11–13).
+## Current Sprint State (Sprint 1 Planned)
+- **Branch**: `master` (create `feat/` branch when starting `#1`)
+- [x] Reordered `docs/backlog.md` into Sprint 1 (`#1`–`#4`), Sprint 2 (`#5`–`#7`), and Later (`#8`–`#13`).
+- [ ] `#1` Tool Execution Hardening & Main Loop Refactor (`main.py` / `tools.py`).
+- [ ] `#2` Complete End-to-End `main.py` Safeguard Test Suite (`tests/test_main.py`).
+- [ ] `#3` Investigate `sessions.json` Exit Anomaly.
+- [ ] `#4` GitHub Release Audit & Repository Prep.
 
 ## Technical Working Notes
-- (None — sprint completed.)
+- Observed `#1` live in `main.py`: parallel `function_call` items in a single turn are dropped after the first call due to a `break` statement.
+- `agent.log` is currently ~7.7 MB (`7754.3 KB`); `.gitignore` and runtime artifact cleanup are tracked in `#4`.
+- Baseline test suite: `89` passing tests (`tests/`).
 
 ## Immediate Next Step
-- Sprint completed. Merge `test/gemini4-migration` into `master` and plan the next sprint from `docs/backlog.md`.
+- Start Sprint 1 `#1` on a new `feat/` branch: inspect `main.py` and `tools.py` to fix the `break` dropping parallel tool calls, catch `TypeError` on `tool.handler(**tool_args)`, replace diff-substring preview matching, and extract `__main__` into importable functions.
