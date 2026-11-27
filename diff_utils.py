@@ -40,15 +40,15 @@ def generate_unified_diff(path: str, new_content: str) -> str:
     return "".join(diff) if diff else "(no changes)"
 
 
-def generate_patch_diff(path: str, search_block: str, replace_block: str) -> str:
-    """Generates a unified diff for a surgical search-and-replace patch."""
-    if not search_block:
-        return "--- Error: search_block cannot be empty ---"
+def generate_patch_diff(path: str, search_block: str, replace_block: str) -> tuple[str | None, str | None]:
+    """Generates a unified diff for a surgical patch and returning (diff_text, error)."""
+    if not search_block or not str(search_block).strip():
+        return None, "search_block cannot be empty in patch_file"
 
     try:
         target = _resolve_path(path)
         if not target.exists() or not target.is_file():
-            return f"--- Error: File '{path}' not found ---"
+            return None, f"File '{path}' not found"
 
         content = target.read_text(encoding="utf-8").replace("\r\n", "\n")
         search = search_block.replace("\r\n", "\n")
@@ -56,15 +56,15 @@ def generate_patch_diff(path: str, search_block: str, replace_block: str) -> str
 
         count = content.count(search)
         if count == 0:
-            return f"--- Preview Warning: search_block not found in '{path}' ---"
+            return None, f"search_block not found in '{path}'"
         if count > 1:
-            return f"--- Preview Warning: search_block is ambiguous (matches {count} times) ---"
+            return None, f"search_block is ambiguous (matches {count} times)"
 
         # 1 = replace at most 1 occurrence (defense-in-depth)
         patched_content = content.replace(search, replace, 1)
-        return generate_unified_diff(path, patched_content)
+        return generate_unified_diff(path, patched_content), None
     except Exception as e:
-        return f"--- Error generating diff: {e} ---"
+        return None, f"Error generating diff: {e}"
 
 
 def colorize_diff(diff_text: str) -> str:

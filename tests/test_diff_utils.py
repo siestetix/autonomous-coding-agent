@@ -65,9 +65,27 @@ class TestDiffUtils(unittest.TestCase):
         self.assertIn("\033[36m@@ -1 +1 @@\033[0m", colored)
 
     def test_generate_patch_diff_empty_search_block_fails(self):
-        """Empty search_block returns error marker."""
-        diff = diff_utils.generate_patch_diff("some_file.py", "", "replacement")
-        self.assertIn("search_block cannot be empty", diff)
+        """Empty search_block returns (None, error)."""
+        diff, error = diff_utils.generate_patch_diff("some_file.py", "", "replacement")
+        self.assertIsNone(diff)
+        self.assertIsNotNone(error)
+        self.assertIn("search_block cannot be empty", error)
+
+    def test_generate_patch_diff_missing_file_fails(self):
+        """Missing target file returns (None, error)."""
+        diff, error = diff_utils.generate_patch_diff("missing.py", "a", "b")
+        self.assertIsNone(diff)
+        self.assertEqual(error, "File 'missing.py' not found")
+
+    def test_generate_patch_diff_valid_returns_diff_and_none_error(self):
+        """Valid patch returns unified diff text and None error."""
+        target = self.workspace_path / "app.py"
+        target.write_text("def run():\n    return False\n", encoding="utf-8")
+
+        diff, error = diff_utils.generate_patch_diff("app.py", "    return False", "    return True")
+        self.assertIsNone(error)
+        self.assertIsNotNone(diff)
+        self.assertIn("+    return True", diff)
 
 
 if __name__ == "__main__":

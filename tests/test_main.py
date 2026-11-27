@@ -75,7 +75,7 @@ def _run_main_session(user_inputs, interaction_side_effects, tool_registry_overr
         patch.object(session, "generate_summary", return_value="Test summary"),
         patch.object(session, "save_session"),
         patch.object(cli, "get_user_input", side_effect=user_inputs),
-        patch.object(cli, "format_tool_preview", return_value=("Preview", "Body")),
+        patch.object(cli, "build_tool_preview", return_value=cli.ToolPreview("Preview", "Body")),
         patch.object(ctx_module, "load_context", return_value="SYS_CTX"),
         patch.object(logger, "log_interaction"),
         contextlib.redirect_stdout(stdout_buf),

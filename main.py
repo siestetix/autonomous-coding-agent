@@ -1,4 +1,3 @@
-import re
 from google import genai
 from google.genai import errors
 from config import BASE_DIR
@@ -6,7 +5,7 @@ from tools import TOOL_REGISTRY, get_tool_schemas, CircuitBreaker
 from logger import log_interaction
 from session import generate_summary, save_session, select_session
 from context import load_context
-from cli import format_tool_preview, get_user_input
+from cli import build_tool_preview, get_user_input
 from config import BASIC_MODEL
 
 if __name__ == "__main__":
@@ -98,23 +97,21 @@ if __name__ == "__main__":
                             if not tool.is_approval_required(tool_args):
                                 print(f"\n{'!' * 50}\n[CIRCUIT BREAKER: READ BUDGET EXCEEDED]\n{escalate_check[1]}\n{'!' * 50}")
                             # 1. Format and render visual preview (delegated to cli.py)
-                            title, body = format_tool_preview(step.name, tool_args)
+                            preview = build_tool_preview(step.name, tool_args)
 
-                            # Early-abort guard: If preview generation detects an invalid patch or empty search block,
+                            # Early-abort guard: structured preview validation (avoids diff-text false positives)
                             # auto-reject without prompting the user for an action that is guaranteed to fail!
-                            is_empty_patch = (step.name == "patch_file" and not str(tool_args.get("search_block", "")).strip())
-                            if is_empty_patch or (body and ("Error:" in body or "Preview Warning:" in body)):
-                                clean_error = "search_block cannot be empty in patch_file" if is_empty_patch else re.sub(r'\x1b\[[0-9;]*m', '', body).strip("- \n")
-                                print(f"\n{'=' * 50}\n[PREVIEW VALIDATION FAILED]: {step.name}\n{'-' * 50}\n{clean_error}\n{'-' * 50}")
+                            
+                            if preview.error:
+                                print(f"\n{'=' * 50}\n[PREVIEW VALIDATION FAILED]: {step.name}\n{'-' * 50}\n{preview.error}\n{'-' * 50}")
                                 result = (
-                                    f"Execution rejected automatically: {clean_error}. "
-                                    "SYSTEM DIRECTIVE: The proposed patch is invalid and cannot be applied to the current file. "
-                                    "search_block must contain the exact non-empty lines to replace. "
-                                    "Inspect the file using read_file to verify exact lines, whitespace, and indentation, then call the tool again."
+                                    f"Execution rejected automatically: {preview.error}. "
+                                    "SYSTEM DIRECTIVE: The proposed action cannot be applied as specified. "
+                                    "Verify the target file, exact lines, whitespace, and indentation using read_file, then call the tool again."
                                 )
                             else:
-                                if title and body:
-                                    print(f"\n{'=' * 50}\n{title}\n{'-' * 50}\n{body}\n{'-' * 50}")
+                                if preview.title and preview.body:
+                                    print(f"\n{'=' * 50}\n{preview.title}\n{'-' * 50}\n{preview.body}\n{'-' * 50}")
                                 else:
                                     print(f"\n[APPROVAL REQUIRED] Tool: {step.name}")
                                     print(f"Arguments: {tool_args}")

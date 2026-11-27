@@ -3,42 +3,52 @@ cli.py - Command-line interface input handling, draft protection, and tool previ
 Handles multiline user input (Ctrl+D / END), non-destructive Ctrl+C interrupts, and HitL visual previews.
 """
 
+from dataclasses import dataclass
 from diff_utils import colorize_diff, generate_patch_diff, generate_unified_diff, get_file_line_count
 
 
-def format_tool_preview(tool_name: str, tool_args: dict) -> tuple[str | None, str | None]:
-    """Generates a formatted (title, body) preview for approval-gated tools."""
+@dataclass(frozen=True)
+class ToolPreview:
+    title: str | None
+    body: str | None
+    error: str | None = None
+
+
+def build_tool_preview(tool_name: str, tool_args: dict) -> ToolPreview:
+    """Generates a structured ToolPreview with an optional validation error."""
     match tool_name:
         case "execute_python_code":
             title = "[PROPOSED CODE FOR SANDBOX EXECUTION]"
             lines = tool_args.get("code", "").splitlines()
             body = "\n".join(f"{i:3d} | {line}" for i, line in enumerate(lines, 1))
-            return title, body
+            return ToolPreview(title, body)
 
         case "write_file":
             target_path = tool_args.get("path", "")
             title = f"[PROPOSED FILE MODIFICATION]: {target_path}"
             raw_diff = generate_unified_diff(target_path, tool_args.get("content", ""))
             body = colorize_diff(raw_diff)
-            return title, body
+            return ToolPreview(title, body)
 
         case "patch_file":
             target_path = tool_args.get("path", "")
             title = f"[PROPOSED PATCH MODIFICATION]: {target_path}"
-            raw_diff = generate_patch_diff(
+            raw_diff, error = generate_patch_diff(
                 target_path,
                 tool_args.get("search_block", ""),
                 tool_args.get("replace_block", "")
             )
+            if error or raw_diff is None:
+                return ToolPreview(title, None, error)
             body = colorize_diff(raw_diff)
-            return title, body
+            return ToolPreview(title, body)
 
         case "read_file":
             target_path = tool_args.get("path", "")
             title = f"[APPROVAL REQUIRED TO READ FILE]: {target_path}"
             total_lines = get_file_line_count(target_path)
             if total_lines is None:
-                return title, f"--- Error: File '{target_path}' not found ---"
+                return ToolPreview(title, None, f"File '{target_path}' not found")
 
             start = max(1, tool_args.get("start_line") or 1)
             end = tool_args.get("end_line") or total_lines
@@ -47,10 +57,10 @@ def format_tool_preview(tool_name: str, tool_args: dict) -> tuple[str | None, st
                 f"Requested Slice: lines {start} to {end}\n"
                 "Note: Confirmation required to verify target and prevent context sprawl."
             )
-            return title, body
+            return ToolPreview(title, body)
 
         case _:
-            return None, None
+            return ToolPreview(None, None)
 
 
 def get_user_input() -> str:
