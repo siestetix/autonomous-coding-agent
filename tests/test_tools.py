@@ -564,5 +564,52 @@ class TestCircuitBreakerAndIntentGuardrails(unittest.TestCase):
         self.assertFalse(is_loop)
 
 
+class TestToolExecution(unittest.TestCase):
+    """Verifies Tool.execute() argument validation and TypeError recovery."""
+
+    def test_execute_valid_args_calls_handler(self):
+        """Valid keyword arguments delegate to the underlying handler."""
+        tool = tools.Tool(
+            name="greet",
+            schema={},
+            handler=lambda name, intent="": f"Hello {name} ({intent})",
+        )
+        result = tool.execute({"name": "Alice", "intent": "say hi"})
+        self.assertEqual(result, "Hello Alice (say hi)")
+
+    def test_execute_none_args_defaults_to_empty_dict(self):
+        """None args defaults to {} for handlers with optional/no parameters."""
+        tool = tools.Tool(
+            name="list_items",
+            schema={},
+            handler=lambda path=".": f"Listed {path}",
+        )
+        self.assertEqual(tool.execute(None), "Listed .")
+
+    def test_execute_missing_required_arg_returns_error(self):
+        """Missing required parameter catches TypeError and returns recoverable error."""
+        def _needs_path(path: str) -> str:
+            return path
+
+        tool = tools.Tool(name="read_file", schema={}, handler=_needs_path)
+        result = tool.execute({})
+        self.assertIn("Error executing tool 'read_file': invalid arguments", result)
+
+    def test_execute_unexpected_keyword_arg_returns_error(self):
+        """Unexpected keyword argument catches TypeError and returns recoverable error."""
+        def _strict_handler(path: str) -> str:
+            return path
+
+        tool = tools.Tool(name="read_file", schema={}, handler=_strict_handler)
+        result = tool.execute({"path": "main.py", "unexpected": True})
+        self.assertIn("Error executing tool 'read_file': invalid arguments", result)
+
+    def test_execute_non_dict_args_returns_error(self):
+        """Non-dict arguments return an explicit type error instead of crashing."""
+        tool = tools.Tool(name="read_file", schema={}, handler=lambda path=".": path)
+        result = tool.execute(["not", "a", "dict"])  # type: ignore[arg-type]
+        self.assertIn("expected dict, got list", result)
+
+
 if __name__ == "__main__":
     unittest.main()

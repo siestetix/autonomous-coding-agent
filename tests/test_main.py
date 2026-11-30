@@ -9,6 +9,7 @@ import importlib.util
 import io
 import runpy
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -43,7 +44,12 @@ def _make_interaction(interaction_id="int_1", steps=None, output_text="Done", st
     return interaction
 
 
-def _run_main_session(user_inputs, interaction_side_effects, tool_registry_overrides=None):
+def _run_main_session(
+    user_inputs,
+    interaction_side_effects,
+    tool_registry_overrides=None,
+    use_real_preview=False,
+):
     """Executes main.py in a mocked environment and returns (client, stdout)."""
     mock_client = MagicMock()
     mock_client.interactions.create.side_effect = interaction_side_effects
@@ -52,6 +58,11 @@ def _run_main_session(user_inputs, interaction_side_effects, tool_registry_overr
         patch.dict(tools.TOOL_REGISTRY, tool_registry_overrides, clear=False)
         if tool_registry_overrides
         else contextlib.nullcontext()
+    )
+    preview_patch = (
+        contextlib.nullcontext()
+        if use_real_preview
+        else patch.object(cli, "build_tool_preview", return_value=cli.ToolPreview("Preview", "Body"))
     )
 
     if importlib.util.find_spec("google") is not None and importlib.util.find_spec("google.genai") is not None:
@@ -71,11 +82,11 @@ def _run_main_session(user_inputs, interaction_side_effects, tool_registry_overr
     with (
         genai_patch,
         registry_patch,
+        preview_patch,
         patch.object(session, "select_session", return_value=(None, "engineer")),
         patch.object(session, "generate_summary", return_value="Test summary"),
         patch.object(session, "save_session"),
         patch.object(cli, "get_user_input", side_effect=user_inputs),
-        patch.object(cli, "build_tool_preview", return_value=cli.ToolPreview("Preview", "Body")),
         patch.object(ctx_module, "load_context", return_value="SYS_CTX"),
         patch.object(logger, "log_interaction"),
         contextlib.redirect_stdout(stdout_buf),
@@ -209,6 +220,74 @@ class TestGemini4MigrationAndNullSafety(unittest.TestCase):
         )
 
         self.assertEqual(stdout.count("(No text response returned)"), 2)
+
+
+class TestToolExecutionAndPreviewRegression(unittest.TestCase):
+    """Verifies loop-level Tool.execute() recovery and structured preview false-positive safety."""
+
+    def test_invalid_tool_args_recover_cleanly_in_loop(self):
+        """Malformed/unexpected tool args return an error string as function_result without crashing."""
+        def _strict_tool(path: str) -> str:
+            return f"read {path}"
+
+        strict_tool = tools.Tool(
+            name="strict_tool",
+            schema={},
+            handler=_strict_tool,
+            requires_approval=False,
+        )
+        bad_step = _make_step(name="strict_tool", arguments={"unexpected": 123}, call_id="c_bad")
+
+        client, stdout = _run_main_session(
+            user_inputs=["run tool", "quit"],
+            interaction_side_effects=[
+                _make_interaction("int_1", steps=[bad_step]),
+                _make_interaction("int_2", steps=[], output_text="Recovered from bad args"),
+            ],
+            tool_registry_overrides={"strict_tool": strict_tool},
+        )
+
+        self.assertIn("Recovered from bad args", stdout)
+        second_call_input = client.interactions.create.call_args_list[1].kwargs["input"]
+        self.assertEqual(second_call_input[0]["type"], "function_result")
+        self.assertIn("Error executing tool 'strict_tool': invalid arguments", second_call_input[0]["result"])
+
+    def test_patch_preview_with_error_text_in_diff_executes_without_false_abort(self):
+        """A patch whose diff text contains 'Error:' or '❌' is NOT aborted by preview validation."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            workspace_path = Path(tmpdir).resolve()
+            target = workspace_path / "errors.py"
+            target.write_text('MSG = "Error: old failure ❌"\n', encoding="utf-8")
+
+            patch_step = _make_step(
+                name="patch_file",
+                arguments={
+                    "path": "errors.py",
+                    "search_block": 'MSG = "Error: old failure ❌"',
+                    "replace_block": 'MSG = "Error: new failure ⚠️"',
+                    "intent": "update error message",
+                },
+                call_id="c_patch",
+            )
+
+            with (
+                patch("tools.WORKSPACE_DIR", workspace_path),
+                patch("builtins.input", return_value="y"),
+            ):
+                client, stdout = _run_main_session(
+                    user_inputs=["fix error msg", "quit"],
+                    interaction_side_effects=[
+                        _make_interaction("int_1", steps=[patch_step]),
+                        _make_interaction("int_2", steps=[], output_text="Patched successfully"),
+                    ],
+                    use_real_preview=True,
+                )
+
+            self.assertNotIn("[PREVIEW VALIDATION FAILED]", stdout)
+            self.assertIn("Patched successfully", stdout)
+            self.assertEqual(target.read_text(encoding="utf-8"), 'MSG = "Error: new failure ⚠️"\n')
+            second_call_input = client.interactions.create.call_args_list[1].kwargs["input"]
+            self.assertIn("Successfully patched 'errors.py'", second_call_input[0]["result"])
 
 
 if __name__ == "__main__":

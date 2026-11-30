@@ -122,7 +122,7 @@ if __name__ == "__main__":
 
                                 # 3. Decision handling
                                 if user_decision.lower() in ["y", "yes"]:
-                                    result = tool.handler(**tool_args)
+                                    result = tool.execute(tool_args)
                                     circuit_breaker.record_execution(step.name)
                                 elif user_decision.lower() in ["n", "no", ""]:
                                     print(f"[EXECUTION REJECTED BY USER]: {step.name}")
@@ -142,7 +142,7 @@ if __name__ == "__main__":
                         else:
                             # Tier 1: Auto-approved tools (read_file, list_directory)
                             print(f"[AUTO-EXECUTE] Running {step.name}({tool_args})...")
-                            result = tool.handler(**tool_args)
+                            result = tool.execute(tool_args)
                             circuit_breaker.record_execution(step.name)
 
                         # Output tool result and report back to Gemini (common to all branches)

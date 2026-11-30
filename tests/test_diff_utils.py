@@ -87,6 +87,21 @@ class TestDiffUtils(unittest.TestCase):
         self.assertIsNotNone(diff)
         self.assertIn("+    return True", diff)
 
+    def test_generate_patch_diff_allows_error_text_in_content(self):
+        """Files legitimately containing error marker text must still produce (diff, None)."""
+        target = self.workspace_path / "errors.py"
+        target.write_text('MSG = "Error: old failure ❌"\n', encoding="utf-8")
+
+        diff, error = diff_utils.generate_patch_diff(
+            "errors.py",
+            'MSG = "Error: old failure ❌"',
+            'MSG = "Error: new failure ⚠️"',
+        )
+        self.assertIsNone(error)
+        self.assertIsNotNone(diff)
+        self.assertIn('-MSG = "Error: old failure ❌"', diff)
+        self.assertIn('+MSG = "Error: new failure ⚠️"', diff)
+
 
 if __name__ == "__main__":
     unittest.main()

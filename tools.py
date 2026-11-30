@@ -85,6 +85,24 @@ class Tool:
             return self.requires_approval(args)
         return bool(self.requires_approval)
 
+    def execute(self, args: dict | None) -> str:
+        """Executes the tool handler with validated keyword arguments."""
+        if args is None:
+            args = {}
+        elif not isinstance(args, dict):
+            return (
+                f"Error executing tool '{self.name}': invalid arguments "
+                f"(expected dict, got {type(args).__name__})."
+            )
+
+        try:
+            return self.handler(**args)
+        except TypeError as e:
+            return (
+                f"Error executing tool '{self.name}': invalid arguments ({e}). "
+                "Verify required and supported parameters against the tool schema and retry."
+            )
+
 class CircuitBreaker:
     """Turn-scoped circuit breaker enforcing read budgets and sprawl prevention."""
 
