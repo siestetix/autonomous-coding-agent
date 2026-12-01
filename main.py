@@ -39,7 +39,7 @@ if __name__ == "__main__":
         try:
             if interaction is None:
                 if resumed_session_id:
-                    interaction = client.interactions.create(
+                    turn_interaction = client.interactions.create(
                         model=BASIC_MODEL,
                         previous_interaction_id=resumed_session_id,
                         tools=get_tool_schemas(),
@@ -47,7 +47,7 @@ if __name__ == "__main__":
                     )
                     event_name = "RESUMED_SESSION_START"
                 else:
-                    interaction = client.interactions.create(
+                    turn_interaction = client.interactions.create(
                         model=BASIC_MODEL,
                         system_instruction=load_context(active_role),
                         tools=get_tool_schemas(),
@@ -55,27 +55,27 @@ if __name__ == "__main__":
                     )
                     event_name = "NEW_SESSION_START"
             else:
-                interaction = client.interactions.create(
+                turn_interaction = client.interactions.create(
                     model=BASIC_MODEL,
                     previous_interaction_id=interaction.id,
                     input=user_prompt
                 )
                 event_name = "USER_INTERACTION"
 
-            log_interaction(event_name, interaction)
+            log_interaction(event_name, turn_interaction)
 
-            if getattr(interaction, "status", None) == "failed":
-                errs = getattr(interaction, "errors", [])
+            if getattr(turn_interaction, "status", None) == "failed":
+                errs = getattr(turn_interaction, "errors", [])
                 print(f"\n[INTERACTION FAILED]: {errs}")
                 log_interaction("INTERACTION_FAILED", str(errs))
                 continue
 
             # Inner loop for agent tool execution and self-healing
+            turn_failed = False
             while True:
-                tool_called = False
-                for step in (interaction.steps or []):
-                    if step.type == "function_call":
-                        tool_called = True
+                function_results = []
+                for step in (turn_interaction.steps or []):
+                    if getattr(step, "type", None) == "function_call":
                         print(f"\n[MODEL REQUESTED TOOL] Name: {step.name}")
                         tool = TOOL_REGISTRY.get(step.name)
                         tool_args = step.arguments or {}
@@ -101,7 +101,7 @@ if __name__ == "__main__":
 
                             # Early-abort guard: structured preview validation (avoids diff-text false positives)
                             # auto-reject without prompting the user for an action that is guaranteed to fail!
-                            
+
                             if preview.error:
                                 print(f"\n{'=' * 50}\n[PREVIEW VALIDATION FAILED]: {step.name}\n{'-' * 50}\n{preview.error}\n{'-' * 50}")
                                 result = (
@@ -145,24 +145,41 @@ if __name__ == "__main__":
                             result = tool.execute(tool_args)
                             circuit_breaker.record_execution(step.name)
 
-                        # Output tool result and report back to Gemini (common to all branches)
+                        # Output tool result and collect for batched response (common to all branches)
                         print(f"[TOOL RESULT]:\n{result}")
+                        function_results.append({
+                            "type": "function_result",
+                            "name": step.name,
+                            "call_id": step.id,
+                            "result": result
+                        })
 
-                        interaction = client.interactions.create(
-                            model=BASIC_MODEL,
-                            previous_interaction_id=interaction.id,
-                            input=[{
-                                "type": "function_result",
-                                "name": step.name,
-                                "call_id": step.id,
-                                "result": result
-                            }]
-                        )
-                        log_interaction("TOOL_RESULT_INTERACTION", interaction)
-                        break
-
-                if not tool_called:
+                if not function_results:
                     break
+
+                next_interaction = client.interactions.create(
+                    model=BASIC_MODEL,
+                    previous_interaction_id=turn_interaction.id,
+                    input=function_results
+                )
+                log_interaction("TOOL_RESULT_INTERACTION", next_interaction)
+
+                if getattr(next_interaction, "status", None) == "failed":
+                    errs = getattr(next_interaction, "errors", [])
+                    print(f"\n[INTERACTION FAILED]: {errs}")
+                    print("[SYSTEM NOTICE] Turn aborted after tool execution; conversation rolled back to the last completed turn (any approved local changes remain on disk).")
+                    log_interaction("INTERACTION_FAILED", str(errs))
+                    turn_failed = True
+                    break
+
+                turn_interaction = next_interaction
+
+            if turn_failed:
+                continue
+
+            # Commit interaction only after the full turn completes without failure
+            interaction = turn_interaction
+            resumed_session_id = None
 
             if getattr(interaction, "output_text", None):
                 print(f"\n[AGENT]:\n{interaction.output_text}")
@@ -189,16 +206,32 @@ if __name__ == "__main__":
                         "Starting fresh interaction with active role context...")
                     event_name = "SESSION_EXPIRED_RECOVERY"
 
+                # Clear dead chain pointers immediately so a failed recovery won't re-trigger the dead ID
+                interaction = None
+                resumed_session_id = None
+
                 # Create fresh interaction turn without previous_interaction_id
                 # Note: session_record_id is preserved so sessions.json updates correctly on exit
-                interaction = client.interactions.create(
+                recovered_interaction = client.interactions.create(
                     model=BASIC_MODEL,
                     system_instruction=load_context(active_role),
                     tools=get_tool_schemas(),
                     input=user_prompt
                 )
-                # Remove any stale resumed_session_id pointer for subsequent turns
-                resumed_session_id = None
+                log_interaction(event_name, recovered_interaction)
+
+                if getattr(recovered_interaction, "status", None) == "failed":
+                    errs = getattr(recovered_interaction, "errors", [])
+                    print(f"\n[INTERACTION FAILED]: {errs}")
+                    log_interaction("INTERACTION_FAILED", str(errs))
+                    continue
+
+                interaction = recovered_interaction
+
+                if getattr(interaction, "output_text", None):
+                    print(f"\n[AGENT]:\n{interaction.output_text}")
+                else:
+                    print("\n[AGENT]: (No text response returned)")
             else:
                 # Shields against malformed_tool_call, 429 quota, 500/503 outages, network drops
                 print(f"\n[API ERROR {err_code}] {e}")
