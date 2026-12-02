@@ -1,258 +1,345 @@
-from google import genai
-from google.genai import errors
-from config import BASE_DIR
-from tools import TOOL_REGISTRY, get_tool_schemas, CircuitBreaker
-from logger import log_interaction
-from session import generate_summary, save_session, select_session
-from context import load_context
-from cli import build_tool_preview, get_user_input
-from config import BASIC_MODEL
+from typing import Any
 
-if __name__ == "__main__":
-    client = genai.Client()
+from google import genai
+
+import cli
+import config
+import context
+import logger
+import session
+import tools
+
+
+def classify_api_error(err: Exception, has_chain: bool) -> tuple[int, bool, bool]:
+    """Classifies an API exception into (err_code, is_ancestor_limit, is_unresolvable_session)."""
+    err_msg = str(err).lower()
+    err_code = getattr(err, "code", getattr(err, "status_code", 400))
+
+    # 1. Exact Ancestor Chain Limit: HTTP 400 AND "ancestor" in message
+    is_ancestor_limit = (err_code == 400 and "ancestor" in err_msg)
+
+    # 2. Expired, deleted, or invalid session ID: HTTP 404 when attempting to chain
+    is_unresolvable_session = (err_code == 404 and has_chain)
+
+    return err_code, is_ancestor_limit, is_unresolvable_session
+
+
+def handle_failed_interaction(interaction: Any, mid_turn: bool = False) -> None:
+    """Prints and logs diagnostic details for a failed interaction."""
+    errs = getattr(interaction, "errors", [])
+    print(f"\n[INTERACTION FAILED]: {errs}")
+    if mid_turn:
+        print(
+            "[SYSTEM NOTICE] Turn aborted after tool execution; conversation rolled back "
+            "to the last completed turn (any approved local changes remain on disk)."
+        )
+    logger.log_interaction("INTERACTION_FAILED", str(errs))
+
+
+def execute_tool_step(step: Any, circuit_breaker: tools.CircuitBreaker) -> str:
+    """Executes a single function_call step with circuit-breaker, preview, and approval guards."""
+    print(f"\n[MODEL REQUESTED TOOL] Name: {step.name}")
+    tool = tools.TOOL_REGISTRY.get(step.name)
+    tool_args = step.arguments or {}
+    intent = tool_args.get("intent") if isinstance(tool_args, dict) else None
+    if intent:
+        print(f"[INTENT]: {intent}")
+
+    if not tool:
+        return f"Error: Unrecognized tool '{step.name}'."
+
+    loop_tripped, loop_reason = circuit_breaker.detect_identical_call_loop(step.name, tool_args)
+    if loop_tripped:
+        print(f"\n[CIRCUIT BREAKER TRIPPED]: {loop_reason}")
+        return (
+            f"Circuit breaker tripped: {loop_reason}. "
+            "SYSTEM DIRECTIVE: Repetitive tool execution loop detected. "
+            "Do not repeat this identical call. Alter your strategy, verify previous results, or ask the user for clarification."
+        )
+
+    requires_approval = tool.is_approval_required(tool_args)
+    escalate_read, escalate_reason = (False, "")
+    if not requires_approval:
+        escalate_read, escalate_reason = circuit_breaker.should_escalate_read(step.name)
+
+    if requires_approval or escalate_read:
+        if escalate_read:
+            print(f"\n{'!' * 50}\n[CIRCUIT BREAKER: READ BUDGET EXCEEDED]\n{escalate_reason}\n{'!' * 50}")
+
+        # 1. Format and render visual preview (delegated to cli.py)
+        preview = cli.build_tool_preview(step.name, tool_args)
+
+        # Early-abort guard: structured preview validation (avoids diff-text false positives)
+        # auto-reject without prompting the user for an action that is guaranteed to fail!
+        if preview.error:
+            print(f"\n{'=' * 50}\n[PREVIEW VALIDATION FAILED]: {step.name}\n{'-' * 50}\n{preview.error}\n{'-' * 50}")
+            return (
+                f"Execution rejected automatically: {preview.error}. "
+                "SYSTEM DIRECTIVE: The proposed action cannot be applied as specified. "
+                "Verify the target file, exact lines, whitespace, and indentation using read_file, then call the tool again."
+            )
+
+        if preview.title and preview.body:
+            print(f"\n{'=' * 50}\n{preview.title}\n{'-' * 50}\n{preview.body}\n{'-' * 50}")
+        else:
+            print(f"\n[APPROVAL REQUIRED] Tool: {step.name}")
+            print(f"Arguments: {tool_args}")
+
+        # 2. Universal approval & feedback prompt
+        prompt_msg = f"Approve execution of {step.name}? [y = approve, n = reject, or type instructions]: "
+        user_decision = input(prompt_msg).strip()
+
+        # 3. Decision handling
+        if user_decision.lower() in ["y", "yes"]:
+            result = tool.execute(tool_args)
+            circuit_breaker.record_execution(step.name)
+            return result
+        if user_decision.lower() in ["n", "no", ""]:
+            print(f"[EXECUTION REJECTED BY USER]: {step.name}")
+            return (
+                f"Execution rejected by user. "
+                f"SYSTEM DIRECTIVE: The user declined running {step.name}. "
+                "Acknowledge this, ask how to proceed, or suggest an alternative approach."
+            )
+
+        feedback = user_decision
+        print(f"\n[REJECTED WITH INSTRUCTIONS]: {feedback}")
+        return (
+            f"Execution rejected by user with instructions: '{feedback}'. "
+            f"SYSTEM DIRECTIVE: Do not run the rejected {step.name}. Revise your approach "
+            "strictly following the user's instructions above and call the tool again."
+        )
+
+    # Tier 1: Auto-approved tools (read_file, list_directory)
+    print(f"[AUTO-EXECUTE] Running {step.name}({tool_args})...")
+    result = tool.execute(tool_args)
+    circuit_breaker.record_execution(step.name)
+    return result
+
+
+def run_tool_loop(client: Any, turn_interaction: Any, circuit_breaker: tools.CircuitBreaker) -> Any | None:
+    """Processes all function_call steps in batched sequential order until a text turn finishes.
+
+    Returns the final completed interaction, or None if a tool-result interaction reports status == 'failed'.
+    """
+    current_interaction = turn_interaction
+
+    while True:
+        function_results = []
+        for step in (current_interaction.steps or []):
+            if getattr(step, "type", None) == "function_call":
+                result = execute_tool_step(step, circuit_breaker)
+                print(f"[TOOL RESULT]:\n{result}")
+                function_results.append({
+                    "type": "function_result",
+                    "name": step.name,
+                    "call_id": step.id,
+                    "result": result
+                })
+
+        if not function_results:
+            return current_interaction
+
+        next_interaction = client.interactions.create(
+            model=config.BASIC_MODEL,
+            previous_interaction_id=current_interaction.id,
+            input=function_results
+        )
+        logger.log_interaction("TOOL_RESULT_INTERACTION", next_interaction)
+
+        if getattr(next_interaction, "status", None) == "failed":
+            handle_failed_interaction(next_interaction, mid_turn=True)
+            return None
+
+        current_interaction = next_interaction
+
+
+def complete_interaction_turn(client: Any, turn_interaction: Any, circuit_breaker: tools.CircuitBreaker) -> Any | None:
+    """Validates an interaction, executes any tool calls, and prints the agent response.
+
+    Returns the final completed interaction, or None if any interaction in the turn failed.
+    """
+    if getattr(turn_interaction, "status", None) == "failed":
+        handle_failed_interaction(turn_interaction)
+        return None
+
+    final_interaction = run_tool_loop(client, turn_interaction, circuit_breaker)
+    if final_interaction is None:
+        return None
+
+    if getattr(final_interaction, "output_text", None):
+        print(f"\n[AGENT]:\n{final_interaction.output_text}")
+    else:
+        print("\n[AGENT]: (No text response returned)")
+
+    return final_interaction
+
+
+def create_user_interaction(
+    client: Any,
+    user_prompt: str,
+    interaction: Any | None,
+    resumed_session_id: str | None,
+    active_role: str,
+) -> Any:
+    """Creates the initial, resumed, or continued interaction for a user prompt and logs it."""
+    if interaction is None:
+        if resumed_session_id:
+            turn_interaction = client.interactions.create(
+                model=config.BASIC_MODEL,
+                previous_interaction_id=resumed_session_id,
+                tools=tools.get_tool_schemas(),
+                input=user_prompt
+            )
+            event_name = "RESUMED_SESSION_START"
+        else:
+            turn_interaction = client.interactions.create(
+                model=config.BASIC_MODEL,
+                system_instruction=context.load_context(active_role),
+                tools=tools.get_tool_schemas(),
+                input=user_prompt
+            )
+            event_name = "NEW_SESSION_START"
+    else:
+        turn_interaction = client.interactions.create(
+            model=config.BASIC_MODEL,
+            previous_interaction_id=interaction.id,
+            input=user_prompt
+        )
+        event_name = "USER_INTERACTION"
+
+    logger.log_interaction(event_name, turn_interaction)
+    return turn_interaction
+
+
+def process_turn(
+    client: Any,
+    user_prompt: str,
+    interaction: Any | None,
+    resumed_session_id: str | None,
+    active_role: str,
+    circuit_breaker: tools.CircuitBreaker,
+) -> tuple[Any | None, str | None]:
+    """Processes one user turn with ancestor/session-expiration recovery and safe state commit.
+
+    Returns the updated (interaction, resumed_session_id) pair.
+    """
+    circuit_breaker.reset()
+
+    try:
+        turn_interaction = create_user_interaction(
+            client, user_prompt, interaction, resumed_session_id, active_role
+        )
+        final_interaction = complete_interaction_turn(client, turn_interaction, circuit_breaker)
+        if final_interaction is None:
+            return interaction, resumed_session_id
+        return final_interaction, None
+
+    except Exception as e:
+        has_chain = bool(resumed_session_id or interaction is not None)
+        err_code, is_ancestor_limit, is_unresolvable_session = classify_api_error(e, has_chain)
+
+        if is_ancestor_limit or is_unresolvable_session:
+            if is_ancestor_limit:
+                print(
+                    "\n[SYSTEM NOTICE] Conversation depth limit reached (~25-30 turns). "
+                    "Starting fresh interaction with active role context..."
+                )
+                event_name = "ANCESTOR_CHAIN_RESET_RECOVERY"
+            else:
+                print(
+                    "\n[SYSTEM NOTICE] Previous session ID was not found or has expired on the server. "
+                    "Starting fresh interaction with active role context..."
+                )
+                event_name = "SESSION_EXPIRED_RECOVERY"
+
+            # Clear dead chain pointers immediately so a failed recovery won't re-trigger the dead ID
+            interaction = None
+            resumed_session_id = None
+
+            # Create fresh interaction turn without previous_interaction_id
+            # Note: session_record_id is preserved by caller so sessions.json updates correctly on exit
+            recovered_interaction = client.interactions.create(
+                model=config.BASIC_MODEL,
+                system_instruction=context.load_context(active_role),
+                tools=tools.get_tool_schemas(),
+                input=user_prompt
+            )
+            logger.log_interaction(event_name, recovered_interaction)
+
+            final_interaction = complete_interaction_turn(client, recovered_interaction, circuit_breaker)
+            if final_interaction is None:
+                return None, None
+            return final_interaction, None
+
+        # Shields against malformed_tool_call, 429 quota, 500/503 outages, network drops
+        print(f"\n[API ERROR {err_code}] {e}")
+        print("[SYSTEM NOTICE] Request failed. Session retained; please re-enter prompt or check connection.")
+        logger.log_interaction(f"API_ERROR_{err_code}", str(e))
+        return interaction, resumed_session_id
+
+
+def save_current_session(
+    client: Any,
+    interaction: Any | None,
+    session_record_id: str | None,
+    active_role: str,
+) -> None:
+    """Summarizes and persists the active completed interaction if one exists."""
+    if interaction is not None:
+        print("\nGenerating session summary...")
+        summary = session.generate_summary(client, interaction.id)
+        session.save_session(interaction.id, summary, session_record_id, role=active_role)
+        print(f"Session saved: {summary}")
+
+
+def run_agent(client: Any | None = None) -> None:
+    """Runs the interactive CLI agent loop."""
+    if client is None:
+        client = genai.Client()
+
     print("Initiating local execution agent... (Type 'exit' or 'quit' to close)")
 
-    resumed_session_id, active_role = select_session()
+    resumed_session_id, active_role = session.select_session()
     session_record_id = resumed_session_id  # Tracks the persistent row in sessions.json
     interaction = None
-    circuit_breaker = CircuitBreaker()
+    circuit_breaker = tools.CircuitBreaker()
 
-    # Outer loop for continous user input
+    # Outer loop for continuous user input
     while True:
-        user_prompt = get_user_input()
+        user_prompt = cli.get_user_input()
 
-        if user_prompt.strip().lower() in ['exit', 'quit']:
-            if interaction is not None:
-                print("\nGenerating session summary...")
-                summary = generate_summary(client, interaction.id)
-                save_session(interaction.id, summary, session_record_id, role=active_role)
-                print(f"Session saved: {summary}")
+        if user_prompt.strip().lower() in ["exit", "quit"]:
+            save_current_session(client, interaction, session_record_id, active_role)
             print("Terminating agent.")
             break
 
         if not user_prompt.strip():
             continue
 
-        circuit_breaker.reset()
-
-        # Create or continue interaction with ancestor/expiration recovery
         try:
-            if interaction is None:
-                if resumed_session_id:
-                    turn_interaction = client.interactions.create(
-                        model=BASIC_MODEL,
-                        previous_interaction_id=resumed_session_id,
-                        tools=get_tool_schemas(),
-                        input=user_prompt
-                    )
-                    event_name = "RESUMED_SESSION_START"
-                else:
-                    turn_interaction = client.interactions.create(
-                        model=BASIC_MODEL,
-                        system_instruction=load_context(active_role),
-                        tools=get_tool_schemas(),
-                        input=user_prompt
-                    )
-                    event_name = "NEW_SESSION_START"
-            else:
-                turn_interaction = client.interactions.create(
-                    model=BASIC_MODEL,
-                    previous_interaction_id=interaction.id,
-                    input=user_prompt
-                )
-                event_name = "USER_INTERACTION"
-
-            log_interaction(event_name, turn_interaction)
-
-            if getattr(turn_interaction, "status", None) == "failed":
-                errs = getattr(turn_interaction, "errors", [])
-                print(f"\n[INTERACTION FAILED]: {errs}")
-                log_interaction("INTERACTION_FAILED", str(errs))
-                continue
-
-            # Inner loop for agent tool execution and self-healing
-            turn_failed = False
-            while True:
-                function_results = []
-                for step in (turn_interaction.steps or []):
-                    if getattr(step, "type", None) == "function_call":
-                        print(f"\n[MODEL REQUESTED TOOL] Name: {step.name}")
-                        tool = TOOL_REGISTRY.get(step.name)
-                        tool_args = step.arguments or {}
-                        intent = tool_args.get("intent")
-                        if intent:
-                            print(f"[INTENT]: {intent}")
-
-                        if not tool:
-                            result = f"Error: Unrecognized tool '{step.name}'."
-                        elif (loop_check := circuit_breaker.detect_identical_call_loop(step.name, tool_args))[0]:
-                            loop_reason = loop_check[1]
-                            print(f"\n[CIRCUIT BREAKER TRIPPED]: {loop_reason}")
-                            result = (
-                                f"Circuit breaker tripped: {loop_reason}. "
-                                "SYSTEM DIRECTIVE: Repetitive tool execution loop detected. "
-                                "Do not repeat this identical call. Alter your strategy, verify previous results, or ask the user for clarification."
-                            )
-                        elif tool.is_approval_required(tool_args) or (escalate_check := circuit_breaker.should_escalate_read(step.name))[0]:
-                            if not tool.is_approval_required(tool_args):
-                                print(f"\n{'!' * 50}\n[CIRCUIT BREAKER: READ BUDGET EXCEEDED]\n{escalate_check[1]}\n{'!' * 50}")
-                            # 1. Format and render visual preview (delegated to cli.py)
-                            preview = build_tool_preview(step.name, tool_args)
-
-                            # Early-abort guard: structured preview validation (avoids diff-text false positives)
-                            # auto-reject without prompting the user for an action that is guaranteed to fail!
-
-                            if preview.error:
-                                print(f"\n{'=' * 50}\n[PREVIEW VALIDATION FAILED]: {step.name}\n{'-' * 50}\n{preview.error}\n{'-' * 50}")
-                                result = (
-                                    f"Execution rejected automatically: {preview.error}. "
-                                    "SYSTEM DIRECTIVE: The proposed action cannot be applied as specified. "
-                                    "Verify the target file, exact lines, whitespace, and indentation using read_file, then call the tool again."
-                                )
-                            else:
-                                if preview.title and preview.body:
-                                    print(f"\n{'=' * 50}\n{preview.title}\n{'-' * 50}\n{preview.body}\n{'-' * 50}")
-                                else:
-                                    print(f"\n[APPROVAL REQUIRED] Tool: {step.name}")
-                                    print(f"Arguments: {tool_args}")
-
-                                # 2. Universal approval & feedback prompt
-                                prompt_msg = f"Approve execution of {step.name}? [y = approve, n = reject, or type instructions]: "
-                                user_decision = input(prompt_msg).strip()
-
-                                # 3. Decision handling
-                                if user_decision.lower() in ["y", "yes"]:
-                                    result = tool.execute(tool_args)
-                                    circuit_breaker.record_execution(step.name)
-                                elif user_decision.lower() in ["n", "no", ""]:
-                                    print(f"[EXECUTION REJECTED BY USER]: {step.name}")
-                                    result = (
-                                        f"Execution rejected by user. "
-                                        f"SYSTEM DIRECTIVE: The user declined running {step.name}. "
-                                        "Acknowledge this, ask how to proceed, or suggest an alternative approach."
-                                    )
-                                else:
-                                    feedback = user_decision
-                                    print(f"\n[REJECTED WITH INSTRUCTIONS]: {feedback}")
-                                    result = (
-                                        f"Execution rejected by user with instructions: '{feedback}'. "
-                                        f"SYSTEM DIRECTIVE: Do not run the rejected {step.name}. Revise your approach "
-                                        "strictly following the user's instructions above and call the tool again."
-                                    )
-                        else:
-                            # Tier 1: Auto-approved tools (read_file, list_directory)
-                            print(f"[AUTO-EXECUTE] Running {step.name}({tool_args})...")
-                            result = tool.execute(tool_args)
-                            circuit_breaker.record_execution(step.name)
-
-                        # Output tool result and collect for batched response (common to all branches)
-                        print(f"[TOOL RESULT]:\n{result}")
-                        function_results.append({
-                            "type": "function_result",
-                            "name": step.name,
-                            "call_id": step.id,
-                            "result": result
-                        })
-
-                if not function_results:
-                    break
-
-                next_interaction = client.interactions.create(
-                    model=BASIC_MODEL,
-                    previous_interaction_id=turn_interaction.id,
-                    input=function_results
-                )
-                log_interaction("TOOL_RESULT_INTERACTION", next_interaction)
-
-                if getattr(next_interaction, "status", None) == "failed":
-                    errs = getattr(next_interaction, "errors", [])
-                    print(f"\n[INTERACTION FAILED]: {errs}")
-                    print("[SYSTEM NOTICE] Turn aborted after tool execution; conversation rolled back to the last completed turn (any approved local changes remain on disk).")
-                    log_interaction("INTERACTION_FAILED", str(errs))
-                    turn_failed = True
-                    break
-
-                turn_interaction = next_interaction
-
-            if turn_failed:
-                continue
-
-            # Commit interaction only after the full turn completes without failure
-            interaction = turn_interaction
-            resumed_session_id = None
-
-            if getattr(interaction, "output_text", None):
-                print(f"\n[AGENT]:\n{interaction.output_text}")
-            else:
-                print("\n[AGENT]: (No text response returned)")
-
-        except Exception as e:
-            err_msg = str(e).lower()
-            err_code = getattr(e, "code", getattr(e, "status_code", 400))
-
-            # 1. Exact Ancestor Chain Limit: HTTP 400 AND "ancestor" in message
-            is_ancestor_limit = (err_code == 400 and "ancestor" in err_msg)
-
-            # 2. Expired, deleted, or invalid session ID: HTTP 404 when attempting to chain
-            is_unresolvable_session = (err_code == 404 and (resumed_session_id or interaction is not None))
-
-            if is_ancestor_limit or is_unresolvable_session:
-                if is_ancestor_limit:
-                    print("\n[SYSTEM NOTICE] Conversation depth limit reached (~25-30 turns). "
-                        "Starting fresh interaction with active role context...")
-                    event_name = "ANCESTOR_CHAIN_RESET_RECOVERY"
-                else:
-                    print("\n[SYSTEM NOTICE] Previous session ID was not found or has expired on the server. "
-                        "Starting fresh interaction with active role context...")
-                    event_name = "SESSION_EXPIRED_RECOVERY"
-
-                # Clear dead chain pointers immediately so a failed recovery won't re-trigger the dead ID
-                interaction = None
-                resumed_session_id = None
-
-                # Create fresh interaction turn without previous_interaction_id
-                # Note: session_record_id is preserved so sessions.json updates correctly on exit
-                recovered_interaction = client.interactions.create(
-                    model=BASIC_MODEL,
-                    system_instruction=load_context(active_role),
-                    tools=get_tool_schemas(),
-                    input=user_prompt
-                )
-                log_interaction(event_name, recovered_interaction)
-
-                if getattr(recovered_interaction, "status", None) == "failed":
-                    errs = getattr(recovered_interaction, "errors", [])
-                    print(f"\n[INTERACTION FAILED]: {errs}")
-                    log_interaction("INTERACTION_FAILED", str(errs))
-                    continue
-
-                interaction = recovered_interaction
-
-                if getattr(interaction, "output_text", None):
-                    print(f"\n[AGENT]:\n{interaction.output_text}")
-                else:
-                    print("\n[AGENT]: (No text response returned)")
-            else:
-                # Shields against malformed_tool_call, 429 quota, 500/503 outages, network drops
-                print(f"\n[API ERROR {err_code}] {e}")
-                print("[SYSTEM NOTICE] Request failed. Session retained; please re-enter prompt or check connection.")
-                log_interaction(f"API_ERROR_{err_code}", str(e))
-                continue
-
+            interaction, resumed_session_id = process_turn(
+                client=client,
+                user_prompt=user_prompt,
+                interaction=interaction,
+                resumed_session_id=resumed_session_id,
+                active_role=active_role,
+                circuit_breaker=circuit_breaker,
+            )
         except KeyboardInterrupt:
             print("\n\n[Ctrl+C DETECTED DURING EXECUTION] (Use Ctrl+Shift+C to copy)")
             try:
                 confirm = input("Interrupt operation and exit? [y/N]: ").strip().lower()
                 if confirm in ["y", "yes"]:
-                    if interaction is not None:
-                        summary = generate_summary(client, interaction.id)
-                        save_session(interaction.id, summary, session_record_id, role=active_role)
-                        print(f"Session saved: {summary}")
+                    save_current_session(client, interaction, session_record_id, active_role)
                     print("Terminating agent.")
                     break
-                else:
-                    print("[OPERATION CANCELLED] Session preserved. Enter your next prompt:")
-                    continue
+                print("[OPERATION CANCELLED] Session preserved. Enter your next prompt:")
+                continue
             except (KeyboardInterrupt, EOFError):
                 print("\nExiting agent.")
                 break
+
+
+if __name__ == "__main__":
+    run_agent()
