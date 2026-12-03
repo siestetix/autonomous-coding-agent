@@ -117,7 +117,31 @@ def execute_tool_step(step: Any, circuit_breaker: tools.CircuitBreaker) -> str:
     return result
 
 
-def run_tool_loop(client: Any, turn_interaction: Any, circuit_breaker: tools.CircuitBreaker) -> Any | None:
+def create_model_interaction(
+    client: Any,
+    input_data: Any,
+    active_role: str | None = None,
+    previous_interaction_id: str | None = None,
+) -> Any:
+    """Creates a model interaction with all required interaction-scoped parameters."""
+    create_kwargs: dict[str, Any] = {
+        "model": config.BASIC_MODEL,
+        "tools": tools.get_tool_schemas(),
+        "input": input_data,
+    }
+    if active_role is not None:
+        create_kwargs["system_instruction"] = context.load_context(active_role)
+    if previous_interaction_id is not None:
+        create_kwargs["previous_interaction_id"] = previous_interaction_id
+    return client.interactions.create(**create_kwargs)
+
+
+def run_tool_loop(
+    client: Any,
+    turn_interaction: Any,
+    circuit_breaker: tools.CircuitBreaker,
+    active_role: str | None = None,
+) -> Any | None:
     """Processes all function_call steps in batched sequential order until a text turn finishes.
 
     Returns the final completed interaction, or None if a tool-result interaction reports status == 'failed'.
@@ -140,11 +164,13 @@ def run_tool_loop(client: Any, turn_interaction: Any, circuit_breaker: tools.Cir
         if not function_results:
             return current_interaction
 
-        next_interaction = client.interactions.create(
-            model=config.BASIC_MODEL,
+        next_interaction = create_model_interaction(
+            client=client,
+            input_data=function_results,
+            active_role=active_role,
             previous_interaction_id=current_interaction.id,
-            input=function_results
         )
+
         logger.log_interaction("TOOL_RESULT_INTERACTION", next_interaction)
 
         if getattr(next_interaction, "status", None) == "failed":
@@ -154,7 +180,12 @@ def run_tool_loop(client: Any, turn_interaction: Any, circuit_breaker: tools.Cir
         current_interaction = next_interaction
 
 
-def complete_interaction_turn(client: Any, turn_interaction: Any, circuit_breaker: tools.CircuitBreaker) -> Any | None:
+def complete_interaction_turn(
+    client: Any, 
+    turn_interaction: Any, 
+    circuit_breaker: tools.CircuitBreaker,
+    active_role: str | None = None
+) -> Any | None:
     """Validates an interaction, executes any tool calls, and prints the agent response.
 
     Returns the final completed interaction, or None if any interaction in the turn failed.
@@ -163,7 +194,7 @@ def complete_interaction_turn(client: Any, turn_interaction: Any, circuit_breake
         handle_failed_interaction(turn_interaction)
         return None
 
-    final_interaction = run_tool_loop(client, turn_interaction, circuit_breaker)
+    final_interaction = run_tool_loop(client, turn_interaction, circuit_breaker, active_role=active_role)
     if final_interaction is None:
         return None
 
@@ -185,28 +216,21 @@ def create_user_interaction(
     """Creates the initial, resumed, or continued interaction for a user prompt and logs it."""
     if interaction is None:
         if resumed_session_id:
-            turn_interaction = client.interactions.create(
-                model=config.BASIC_MODEL,
-                previous_interaction_id=resumed_session_id,
-                tools=tools.get_tool_schemas(),
-                input=user_prompt
-            )
+            previous_id = resumed_session_id
             event_name = "RESUMED_SESSION_START"
         else:
-            turn_interaction = client.interactions.create(
-                model=config.BASIC_MODEL,
-                system_instruction=context.load_context(active_role),
-                tools=tools.get_tool_schemas(),
-                input=user_prompt
-            )
+            previous_id = None
             event_name = "NEW_SESSION_START"
     else:
-        turn_interaction = client.interactions.create(
-            model=config.BASIC_MODEL,
-            previous_interaction_id=interaction.id,
-            input=user_prompt
-        )
+        previous_id = interaction.id
         event_name = "USER_INTERACTION"
+
+    turn_interaction = create_model_interaction(
+        client=client,
+        input_data=user_prompt,
+        active_role=active_role,
+        previous_interaction_id=previous_id,
+    )
 
     logger.log_interaction(event_name, turn_interaction)
     return turn_interaction
@@ -230,7 +254,9 @@ def process_turn(
         turn_interaction = create_user_interaction(
             client, user_prompt, interaction, resumed_session_id, active_role
         )
-        final_interaction = complete_interaction_turn(client, turn_interaction, circuit_breaker)
+        final_interaction = complete_interaction_turn(
+            client, turn_interaction, circuit_breaker, active_role=active_role
+        )
         if final_interaction is None:
             return interaction, resumed_session_id
         return final_interaction, None
@@ -259,15 +285,16 @@ def process_turn(
 
             # Create fresh interaction turn without previous_interaction_id
             # Note: session_record_id is preserved by caller so sessions.json updates correctly on exit
-            recovered_interaction = client.interactions.create(
-                model=config.BASIC_MODEL,
-                system_instruction=context.load_context(active_role),
-                tools=tools.get_tool_schemas(),
-                input=user_prompt
+            recovered_interaction = create_model_interaction(
+                client=client,
+                input_data=user_prompt,
+                active_role=active_role,
             )
             logger.log_interaction(event_name, recovered_interaction)
 
-            final_interaction = complete_interaction_turn(client, recovered_interaction, circuit_breaker)
+            final_interaction = complete_interaction_turn(
+                client, recovered_interaction, circuit_breaker, active_role=active_role
+            )
             if final_interaction is None:
                 return None, None
             return final_interaction, None
