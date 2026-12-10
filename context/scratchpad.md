@@ -1,7 +1,7 @@
 # Active Working Scratchpad
 
 ## Current Sprint State (Sprint 1 In Progress)
-- **Branch**: `feat/loop-refactor-tool-hardening`
+- **Branch**: `chore/github-release-prep`
 - [x] Reordered `docs/backlog.md` into Sprint 1 (`#1`–`#4`), Sprint 2 (`#5`–`#7`), and Later (`#8`–`#13`).
 - [x] `#1` Tool Execution Hardening & Main Loop Refactor (`main.py` / `tools.py`).
   - [x] Structured preview validation (`diff_utils.generate_patch_diff` -> `(diff_text, error)`, `cli.ToolPreview` / `cli.build_tool_preview`, `main.py` checking `preview.error`, and updated tests).
@@ -15,13 +15,13 @@
   - [x] Patch 2: `TestParallelToolCalls` and `TestSessionAndAncestorRecovery`.
   - [x] Patch 3: `TestInteractionScopedParameters` in `tests/test_main.py` and `TestToolSafeguardsAndInterrupts` in `tests/test_main_safeguards.py` (`121` passing tests in sandbox).
 - [ ] `#3` Investigate `sessions.json` Exit Anomaly.
-- [ ] `#4` GitHub Release Audit & Repository Prep.
+- [x] `#4` GitHub Release Audit & Repository Prep (clean tree/history audit, commit emails rewritten to GitHub noreply, expanded `.gitignore`, added `pyproject.toml`, `requirements.txt`, MIT `LICENSE`, and `README.md`).
 
 ## Technical Working Notes
-- `main.py` (`create_model_interaction` fix), `tests/test_main.py`, `tests/test_main_safeguards.py`, `docs/backlog.md`, and `context/scratchpad.md` are ready to commit on `feat/loop-refactor-tool-hardening`.
 - `previous_interaction_id` only preserves history—`tools`, `system_instruction`, and `generation_config` are interaction-scoped and must be passed on every `interactions.create` call.
-- `agent.log` is currently ~9.0 MB (`9055.0 KB`); `.gitignore` and runtime artifact cleanup are tracked in `#4`.
+- Repo metadata targets `autonomous-coding-agent` (`0.1.0`, Python `>=3.11`, `google-genai>=2.30.1,<3.0`, MIT License credited to `siestetix`).
+- `agent.log` is currently ~9.6 MB (properly ignored by `.gitignore`); log rotation is tracked in Sprint 2 (`#8`).
 - Deferred `context/project_memory.md` sync to Sprint 1 wrap-up.
 
 ## Immediate Next Step
-- Run `python -m unittest discover -s tests -v` on the host, commit `#2` + `create_model_interaction` fix, and investigate `#3` (`sessions.json` exit anomaly).
+- Review changes on `chore/github-release-prep`, run host tests, commit & merge to `master`, push to GitHub (`siestetix/autonomous-coding-agent`), then investigate `#3` (`sessions.json` exit anomaly).

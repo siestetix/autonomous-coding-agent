@@ -1,0 +1,13 @@
+[project]
+name = "autonomous-coding-agent"
+version = "0.1.0"
+description = "A local, gVisor-sandboxed, stateful autonomous coding agent with Human-in-the-Loop controls."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+authors = [
+    { name = "siestetix" },
+]
+dependencies = [
+    "google-genai>=2.30.1,<3.0",
+]

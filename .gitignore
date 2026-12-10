@@ -1,6 +1,23 @@
 # Bytecode & Python cache
 __pycache__/
 *.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Packaging & distribution
+build/
+dist/
+*.egg-info/
+
+# Testing & coverage
+.pytest_cache/
+.coverage
+htmlcov/
 
 # Logs
 agent.log
@@ -11,4 +28,13 @@ sessions.json
 
 # Environment & credentials
 .env
+.env.*
 *.key
+*.pem
+
+# Editor & OS artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
